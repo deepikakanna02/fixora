@@ -1,0 +1,131 @@
+# =============================================================================
+# SECRETS — never commit these
+# =============================================================================
+.env
+*.pem
+*.key
+*.cert
+*.p12
+secrets/
+
+# Keep the template so others know what vars are needed
+!.env.example
+
+# =============================================================================
+# Python
+# =============================================================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+eggs/
+wheels/
+.eggs/
+pip-wheel-metadata/
+share/python-wheels/
+.installed.cfg
+lib/
+lib64/
+MANIFEST
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+.env.bak
+
+# pytest / coverage
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+.tox/
+nosetests.xml
+*.cover
+
+# mypy / pyright
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.pyright/
+
+# =============================================================================
+# Database files (local dev only)
+# =============================================================================
+*.db
+*.sqlite
+*.sqlite3
+devops_assistant.db
+
+# =============================================================================
+# ChromaDB local data
+# =============================================================================
+chroma_data/
+
+# =============================================================================
+# Docker
+# =============================================================================
+# Don't ignore docker-compose.yml — that should be committed
+# But ignore override files with local-only config
+docker-compose.override.yml
+docker-compose.local.yml
+
+# =============================================================================
+# Node / React (frontend)
+# =============================================================================
+frontend/node_modules/
+frontend/.pnp
+frontend/.pnp.js
+frontend/dist/
+frontend/build/
+frontend/.vite/
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# =============================================================================
+# OS junk
+# =============================================================================
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V7
+.Trashes
+ehthumbs.db
+Thumbs.db
+desktop.ini
+
+# =============================================================================
+# IDE / editor
+# =============================================================================
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+*.sublime-workspace
+
+# =============================================================================
+# Logs
+# =============================================================================
+*.log
+logs/
+log/
+
+# =============================================================================
+# Misc
+# =============================================================================
+*.bak
+*.tmp
+*.temp
+.cache/

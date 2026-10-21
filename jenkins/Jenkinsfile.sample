@@ -1,0 +1,64 @@
+pipeline {
+    agent any
+    
+    environment {
+        // Configure this credential in Jenkins to securely pass the webhook URL
+        DEVOPS_ASSISTANT_URL = credentials('devops-assistant-url')
+    }
+    
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+        stage('Build') {
+            steps {
+                echo 'Building...'
+                // sh 'make build'
+            }
+        }
+        stage('Test') {
+            steps {
+                echo 'Testing...'
+                // sh 'make test'
+            }
+        }
+        stage('Deploy') {
+            steps {
+                echo 'Deploying...'
+                // sh 'make deploy'
+            }
+        }
+    }
+    
+    post {
+        failure {
+            script {
+                echo 'Build failed! Sending logs to DevOps Assistant...'
+                // Get the last 500 lines of the console log
+                def consoleLog = currentBuild.rawBuild.getLog(500).join('\n')
+                
+                // Prepare JSON payload
+                def payload = [
+                    job_name: env.JOB_NAME,
+                    build_number: env.BUILD_NUMBER.toInteger(),
+                    log_url: env.BUILD_URL + 'consoleText',
+                    log_content: consoleLog
+                ]
+                
+                // POST to FastAPI webhook to trigger LLM analysis
+                httpRequest(
+                    url: "${DEVOPS_ASSISTANT_URL}/analyze-failure",
+                    httpMode: 'POST',
+                    contentType: 'APPLICATION_JSON',
+                    requestBody: groovy.json.JsonOutput.toJson(payload)
+                )
+            }
+        }
+        always {
+            // Clean workspace to free up Jenkins agent space
+            cleanWs()
+        }
+    }
+}
