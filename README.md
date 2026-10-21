@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # 🤖 LLM-Powered DevOps Assistant for CI/CD Failure Analysis
 
 > Automatically classify Jenkins build failures with Claude AI, post rich Slack alerts, and explore failure history through a React dashboard — all in one self-hosted service.
@@ -409,3 +410,6 @@ llm-devops-assistant/
 ## 📄 License
 
 MIT License. See [LICENSE](LICENSE) for details.
+=======
+# fixora
+>>>>>>> 463edabfe616cbbd3729040916a5dff77257c671
