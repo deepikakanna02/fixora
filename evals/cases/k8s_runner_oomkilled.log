@@ -1,0 +1,10 @@
+Running with gitlab-runner 17.6.0 on k8s-runner-7c9f
+Preparing the "kubernetes" executor
+Using Kubernetes namespace: ci
+$ python -m pytest tests/integration -n 8
+============================= test session starts ==============================
+gw0 [412] / gw1 [412] / gw2 [412] / gw3 [412] / gw4 [412] / gw5 [412] / gw6 [412] / gw7 [412]
+........................................................................ [ 17%]
+..............................................
+WARNING: Event retrieved from the cluster: Container "build" in pod "runner-x7k2-project-311-concurrent-0" was terminated: OOMKilled (exit code 137), memory limit 4Gi
+ERROR: Job failed: command terminated with exit code 137

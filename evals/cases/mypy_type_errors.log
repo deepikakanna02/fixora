@@ -1,0 +1,5 @@
+2026-11-04T10:15:22.1370000Z ##[group]Run mypy app
+2026-11-04T10:15:22.3270000Z app/services/payments.py:58: error: Incompatible return value type (got "Optional[Decimal]", expected "Decimal")  [return-value]
+2026-11-04T10:15:22.5700000Z app/services/payments.py:91: error: Argument 1 to "charge" of "Gateway" has incompatible type "str"; expected "int"  [arg-type]
+2026-11-04T10:15:22.8660000Z Found 2 errors in 1 file (checked 64 source files)
+2026-11-04T10:15:23.2150000Z ##[error]Process completed with exit code 1.

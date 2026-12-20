@@ -2,7 +2,7 @@ import json
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Annotated, Literal, Optional, List
-from sqlalchemy import String, Text, DateTime
+from sqlalchemy import ForeignKey, String, Text, DateTime
 from sqlalchemy.orm import Mapped, mapped_column
 from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
 from .db import Base
@@ -49,6 +49,9 @@ class FailureRecord(Base):
     log_hash: Mapped[Optional[str]] = mapped_column(String(64), index=True, nullable=True)  # SHA-256 of cleaned log
     is_duplicate: Mapped[bool] = mapped_column(default=False)  # True if result was copied from cache
     duplicate_of_id: Mapped[Optional[int]] = mapped_column(nullable=True)  # ID of original record
+    # llm_client.ANALYSIS_VERSION of the prompt/models that produced the analysis;
+    # cached analyses are only reused for the same version.
+    analysis_version: Mapped[Optional[str]] = mapped_column(String(16), index=True, nullable=True)
 
     # LLM Analysis results
     category: Mapped[Optional[str]] = mapped_column(String(100), index=True, nullable=True)
@@ -95,6 +98,29 @@ class ConnectedRepo(Base):
     last_synced_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     last_sync_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     imported_count: Mapped[int] = mapped_column(default=0)
+
+
+class LLMCall(Base):
+    """One request to the Claude API, failed attempts included."""
+    __tablename__ = "llm_calls"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+    record_id: Mapped[Optional[int]] = mapped_column(ForeignKey("failure_records.id", ondelete="SET NULL"), index=True, nullable=True)
+    purpose: Mapped[str] = mapped_column(String(32), default="analysis")
+    model: Mapped[str] = mapped_column(String(100), index=True)
+    tier: Mapped[str] = mapped_column(String(16), default="fast")  # fast | strong | fallback
+    attempt: Mapped[int] = mapped_column(default=1)
+    status: Mapped[str] = mapped_column(String(32), index=True, default="ok")
+    input_tokens: Mapped[int] = mapped_column(default=0)
+    output_tokens: Mapped[int] = mapped_column(default=0)
+    cache_read_tokens: Mapped[int] = mapped_column(default=0)
+    cache_write_tokens: Mapped[int] = mapped_column(default=0)
+    latency_ms: Mapped[float] = mapped_column(default=0.0)
+    cost_usd: Mapped[float] = mapped_column(default=0.0)
+    stop_reason: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    request_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    error: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
 
 
 # ---------------------------------------------------------------------------
@@ -205,8 +231,74 @@ class Recurrence(BaseModel):
     jobs: List[str]
 
 
+class LLMCallResponse(BaseModel):
+    id: int
+    created_at: UtcDateTime
+    record_id: Optional[int] = None
+    purpose: str
+    model: str
+    tier: str
+    attempt: int
+    status: str
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
+    latency_ms: float
+    cost_usd: float
+    stop_reason: Optional[str] = None
+    request_id: Optional[str] = None
+    error: Optional[str] = None
+
+    model_config = {"from_attributes": True}
+
+
 class FailureDetailResponse(FailureRecordResponse):
     recurrence: Optional[Recurrence] = None
+    llm_calls: List[LLMCallResponse] = Field(default_factory=list)
+
+
+class LatencySummary(BaseModel):
+    p50: Optional[float] = None
+    p95: Optional[float] = None
+    max: Optional[float] = None
+
+
+class ModelUsage(BaseModel):
+    model: str
+    calls: int
+    errors: int
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int
+    cost_usd: float
+    latency_ms: LatencySummary
+
+
+class LLMStats(BaseModel):
+    """LLM usage over a window. Latency is per call (ok calls) and per
+    analysis (all calls for one failure, retries included)."""
+    days: int
+    calls: int
+    analyses: int
+    errors: int
+    error_rate: Optional[float] = None
+    retries: int
+    escalations: int
+    fallbacks: int
+    status_counts: dict[str, int]
+    call_latency_ms: LatencySummary
+    analysis_latency_ms: LatencySummary
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
+    prompt_cache_hit_ratio: Optional[float] = None
+    cost_usd: float
+    cost_per_analysis: Optional[float] = None
+    dedup_hits: int
+    dedup_hit_rate: Optional[float] = None
+    by_model: List[ModelUsage]
 
 
 class FailureListResponse(BaseModel):

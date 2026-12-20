@@ -108,11 +108,21 @@ def build_prompt(
 
     Values are inserted by concatenation, never by str.format, so braces in
     logs (JSON payloads, shell `${VAR}`, Go templates) are passed through as-is.
+    The system prompt and few-shot examples form a fixed prefix of about 1.5k
+    tokens, above the 512-token minimum Haiku 5.5 and Sonnet 5.5 need to cache it.
     """
     messages: list[dict] = []
     for example_log, example_json in _FEW_SHOT:
         messages.append({"role": "user", "content": number_lines(example_log)})
         messages.append({"role": "assistant", "content": example_json})
+    # Everything up to here is identical on every request: mark its end so
+    # Claude caches it (reads bill at ~10% of the input price). The log goes
+    # after the marker, so it is never written to the cache.
+    messages[-1]["content"] = [{
+        "type": "text",
+        "text": messages[-1]["content"],
+        "cache_control": {"type": "ephemeral"},
+    }]
 
     final_turn = ""
     if similar_failures_context:

@@ -1,0 +1,18 @@
+[2026-11-12 03:04:10] [Pipeline] sh
+[2026-11-12 03:04:11] + mvn -B verify
+[2026-11-12 03:04:13] [INFO] -------------------------------------------------------
+[2026-11-12 03:04:13] [INFO]  T E S T S
+[2026-11-12 03:04:14] [INFO] -------------------------------------------------------
+[2026-11-12 03:04:16] [INFO] Running com.acme.billing.InvoiceServiceTest
+[2026-11-12 03:04:16] [ERROR] Tests run: 14, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 2.31 s <<< FAILURE! -- in com.acme.billing.InvoiceServiceTest
+[2026-11-12 03:04:17] [ERROR] com.acme.billing.InvoiceServiceTest.taxIsRoundedHalfUp -- Time elapsed: 0.044 s <<< FAILURE!
+[2026-11-12 03:04:19] org.opentest4j.AssertionFailedError: expected: <18.45> but was: <18.44>
+[2026-11-12 03:04:19] 	at com.acme.billing.InvoiceServiceTest.taxIsRoundedHalfUp(InvoiceServiceTest.java:77)
+[2026-11-12 03:04:20] [INFO] Results:
+[2026-11-12 03:04:22] [ERROR] Failures:
+[2026-11-12 03:04:22] [ERROR]   InvoiceServiceTest.taxIsRoundedHalfUp:77 expected: <18.45> but was: <18.44>
+[2026-11-12 03:04:23] [ERROR] Tests run: 212, Failures: 1, Errors: 0, Skipped: 3
+[2026-11-12 03:04:25] [INFO] BUILD FAILURE
+[2026-11-12 03:04:25] [ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.5.2:test (default-test) on project billing: There are test failures.
+[2026-11-12 03:04:26] ERROR: script returned exit code 1
+[2026-11-12 03:04:28] Finished: FAILURE

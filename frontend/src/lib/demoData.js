@@ -176,10 +176,58 @@ const SOURCES = [['github', 46], ['jenkins', 34], ['upload', 10], ['paste', 10]]
 
 const HAIKU = 'claude-haiku-5-5';
 const SONNET = 'claude-sonnet-5-5';
-// Per 1M tokens, same table as app/llm_client.py.
-const PRICE = { [HAIKU]: [0.1, 0.5], [SONNET]: [2, 10] };
+// Per 1M tokens (input, output, cache read), same table as app/llm_client.py.
+const PRICE = { [HAIKU]: [0.1, 0.5, 0.01], [SONNET]: [2, 10, 0.1] };
+// System prompt + few-shot examples: the part of every request Claude caches.
+const CACHED_PREFIX = 1450;
 
-const cost = (model, inTok, outTok) => (inTok * PRICE[model][0] + outTok * PRICE[model][1]) / 1e6;
+const round6 = (x) => Math.round(x * 1e6) / 1e6;
+const callCost = (c) => {
+  const [inP, outP, readP] = PRICE[c.model];
+  return round6((c.input_tokens * inP + c.cache_write_tokens * inP * 1.25
+    + c.cache_read_tokens * readP + c.output_tokens * outP) / 1e6);
+};
+
+const FAILED_ATTEMPTS = [
+  ['timeout', 60000, 'APITimeoutError: Request timed out.'],
+  ['overloaded', 420, 'OverloadedError: 529 Overloaded'],
+  ['rate_limited', 160, 'RateLimitError: 429 rate_limit_error'],
+];
+
+/**
+ * The model calls behind one analysis, as the API logs them: an occasional
+ * failed attempt, the Haiku pass and, when escalated, the Sonnet pass. Uses its
+ * own random stream (seeded by id) so the rest of the demo data is unchanged.
+ */
+export function demoCalls(id, timestamp, escalated, promptTokens, completionTokens) {
+  const r = seededRandom(id * 7919 + 13);
+  const calls = [];
+  const ok = (model, tier, attempt, latency) => {
+    const warm = r() < 0.9;
+    const c = {
+      model, tier, attempt, status: 'ok', stop_reason: 'end_turn', error: null,
+      input_tokens: Math.max(150, promptTokens - CACHED_PREFIX),
+      output_tokens: completionTokens,
+      cache_read_tokens: warm ? CACHED_PREFIX : 0,
+      cache_write_tokens: warm ? 0 : CACHED_PREFIX,
+      latency_ms: latency,
+    };
+    return { ...c, cost_usd: callCost(c) };
+  };
+  if (r() < 0.06) {
+    const [status, ms, error] = FAILED_ATTEMPTS[Math.floor(r() * FAILED_ATTEMPTS.length)];
+    calls.push({ model: HAIKU, tier: 'fast', attempt: 1, status, error, stop_reason: null,
+      input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0,
+      latency_ms: Math.round(ms * (0.9 + r() * 0.2)), cost_usd: 0 });
+  }
+  calls.push(ok(HAIKU, 'fast', calls.length + 1, Math.round(650 + r() * 1400)));
+  if (escalated) calls.push(ok(SONNET, 'strong', 1, Math.round(2100 + r() * 2600)));
+  const end = new Date(timestamp).getTime();
+  return calls.map((c, i) => ({
+    id: id * 10 + i, record_id: id, purpose: 'analysis', request_id: null,
+    created_at: new Date(end - 1500 * (calls.length - i)).toISOString(), ...c,
+  }));
+}
 
 function evidenceOf(sc) {
   const lines = sc.log.split('\n');
@@ -196,11 +244,8 @@ function makeFailure(rand, id, timestamp, category = weighted(rand, CATEGORY_WEI
   const completion_tokens = Math.round(160 + rand() * 180);
   // Escalated analyses paid for the fast pass and then the strong model.
   const model_used = lowConfidence ? SONNET : HAIKU;
-  const estimated_cost_usd = duplicate
-    ? 0
-    : lowConfidence
-      ? cost(HAIKU, prompt_tokens, completion_tokens) + cost(SONNET, prompt_tokens, completion_tokens)
-      : cost(HAIKU, prompt_tokens, completion_tokens);
+  const llm_calls = duplicate ? [] : demoCalls(id, timestamp, lowConfidence, prompt_tokens, completion_tokens);
+  const total = (key) => llm_calls.reduce((s, c) => s + c[key], 0);
   return {
     id,
     job_name: job,
@@ -211,9 +256,10 @@ function makeFailure(rand, id, timestamp, category = weighted(rand, CATEGORY_WEI
     suggested_fix: sc.fix,
     confidence: Math.round(confidence * 100) / 100,
     model_used: duplicate ? 'cache' : model_used,
-    prompt_tokens: duplicate ? 0 : prompt_tokens,
-    completion_tokens: duplicate ? 0 : completion_tokens,
-    estimated_cost_usd: Math.round(estimated_cost_usd * 1e6) / 1e6,
+    prompt_tokens: total('input_tokens') + total('cache_read_tokens') + total('cache_write_tokens'),
+    completion_tokens: total('output_tokens'),
+    estimated_cost_usd: round6(total('cost_usd')),
+    llm_calls,
     is_duplicate: duplicate,
     status: 'completed',
     source: weighted(rand, SOURCES),
@@ -331,6 +377,73 @@ export function recurringStats(failures, { days = 30, min_count = 2, limit = 10 
 }
 
 /** GET /failures/{id}: the record plus how often its cause has been seen. */
+const pct = (values, q) => {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.max(0, Math.ceil((q / 100) * sorted.length) - 1)];
+};
+const latencySummary = (values) => ({
+  p50: pct(values, 50), p95: pct(values, 95), max: values.length ? Math.max(...values) : null,
+});
+const ratio = (part, whole) => (whole ? Math.round((part / whole) * 1e4) / 1e4 : null);
+
+/** Same shape as GET /llm/stats. */
+export function llmStats(failures, days = 7, now = Date.now()) {
+  const since = now - days * DAY;
+  const recent = failures.filter((f) => new Date(f.timestamp).getTime() >= since);
+  const calls = recent.flatMap((f) => f.llm_calls || []);
+  const perRecord = new Map();
+  const statusCounts = {};
+  const perModel = new Map();
+  for (const c of calls) {
+    statusCounts[c.status] = (statusCounts[c.status] || 0) + 1;
+    perRecord.set(c.record_id, (perRecord.get(c.record_id) || 0) + c.latency_ms);
+    if (!perModel.has(c.model)) perModel.set(c.model, []);
+    perModel.get(c.model).push(c);
+  }
+  const sum = (rows, key) => rows.reduce((s, c) => s + c[key], 0);
+  const okLatency = (rows) => rows.filter((c) => c.status === 'ok').map((c) => c.latency_ms);
+  const errors = calls.filter((c) => c.status !== 'ok').length;
+  const input = sum(calls, 'input_tokens');
+  const read = sum(calls, 'cache_read_tokens');
+  const write = sum(calls, 'cache_write_tokens');
+  const cost = sum(calls, 'cost_usd');
+  const completed = recent.filter((f) => f.status === 'completed').length;
+  const dedup = recent.filter((f) => f.is_duplicate).length;
+  return {
+    days,
+    calls: calls.length,
+    analyses: perRecord.size,
+    errors,
+    error_rate: ratio(errors, calls.length),
+    retries: calls.filter((c) => c.attempt > 1).length,
+    escalations: calls.filter((c) => c.tier === 'strong' && c.attempt === 1).length,
+    fallbacks: calls.filter((c) => c.tier === 'fallback' && c.attempt === 1).length,
+    status_counts: statusCounts,
+    call_latency_ms: latencySummary(okLatency(calls)),
+    analysis_latency_ms: latencySummary([...perRecord.values()]),
+    input_tokens: input,
+    output_tokens: sum(calls, 'output_tokens'),
+    cache_read_tokens: read,
+    cache_write_tokens: write,
+    prompt_cache_hit_ratio: ratio(read, input + read + write),
+    cost_usd: round6(cost),
+    cost_per_analysis: perRecord.size ? round6(cost / perRecord.size) : null,
+    dedup_hits: dedup,
+    dedup_hit_rate: ratio(dedup, completed),
+    by_model: [...perModel.entries()].sort((a, b) => b[1].length - a[1].length).map(([model, rows]) => ({
+      model,
+      calls: rows.length,
+      errors: rows.filter((c) => c.status !== 'ok').length,
+      input_tokens: sum(rows, 'input_tokens'),
+      output_tokens: sum(rows, 'output_tokens'),
+      cache_read_tokens: sum(rows, 'cache_read_tokens'),
+      cost_usd: round6(sum(rows, 'cost_usd')),
+      latency_ms: latencySummary(okLatency(rows)),
+    })),
+  };
+}
+
 export function failureDetail(failures, id) {
   const f = failures.find((x) => x.id === id);
   if (!f) return null;

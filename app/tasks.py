@@ -34,6 +34,6 @@ def analyze_failure_task(
     build_number: int,
     log_url: str = None,
 ):
-    # LLM calls already retry internally (tenacity) and failures are written
+    # LLM calls already retry internally (LLMClient) and failures are written
     # to the record, so the task itself does not re-run on error.
     asyncio.run(_run_and_dispose(record_id, log_content, job_name, build_number, log_url))

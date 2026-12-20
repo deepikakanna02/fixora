@@ -1,0 +1,14 @@
+2026-11-04T10:15:22.1370000Z ##[group]Run cargo build --release --locked
+2026-11-04T10:15:22.3270000Z    Compiling serde v1.0.215
+2026-11-04T10:15:22.5700000Z    Compiling tokio v1.42.0
+2026-11-04T10:15:22.8660000Z    Compiling ingest v0.9.2 (/home/runner/work/ingest/ingest)
+2026-11-04T10:15:23.2150000Z error[E0308]: mismatched types
+2026-11-04T10:15:23.3570000Z   --> src/pipeline/batch.rs:84:24
+2026-11-04T10:15:23.5520000Z    |
+2026-11-04T10:15:23.8000000Z 84 |         let deadline: u64 = config.flush_after;
+2026-11-04T10:15:24.1010000Z    |                       ---   ^^^^^^^^^^^^^^^^^^ expected `u64`, found `Duration`
+2026-11-04T10:15:24.4550000Z    |                       |
+2026-11-04T10:15:24.6020000Z    |                       expected due to this
+2026-11-04T10:15:24.8020000Z For more information about this error, try `rustc --explain E0308`.
+2026-11-04T10:15:25.0550000Z error: could not compile `ingest` (bin "ingest") due to 1 previous error
+2026-11-04T10:15:25.3610000Z ##[error]Process completed with exit code 101.

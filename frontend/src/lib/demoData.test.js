@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  categoryStats, costStats, createDemoFailures, diagnoseDemoLog, failureDetail, makeDemoEvent, makeDemoImport, queryFailures, recurringStats, SAMPLE_LOGS, seededRandom, trendStats,
+  categoryStats, costStats, createDemoFailures, diagnoseDemoLog, failureDetail, llmStats, makeDemoEvent, makeDemoImport, queryFailures, recurringStats, SAMPLE_LOGS, seededRandom, trendStats,
 } from './demoData';
 import { CATEGORIES } from './categories';
 
@@ -170,5 +170,44 @@ describe('recurring causes and detail', () => {
     const d = diagnoseDemoLog(SAMPLE_LOGS['npm peer conflict']);
     expect(d.signature).toMatch(/^[0-9a-f]{16}$/);
     expect(d.signature_text).toContain('npm err!');
+  });
+});
+
+describe('model calls (Phase 4)', () => {
+  const NOW = Date.UTC(2026, 11, 20, 12);
+  const failures = createDemoFailures(7, NOW);
+
+  it('gives every analysed failure its calls, and none to reused ones', () => {
+    for (const f of failures) {
+      if (f.is_duplicate) expect(f.llm_calls).toEqual([]);
+      else {
+        expect(f.llm_calls.some((c) => c.status === 'ok')).toBe(true);
+        expect(f.llm_calls.every((c) => c.record_id === f.id)).toBe(true);
+      }
+    }
+  });
+
+  it('keeps record totals equal to the sum of its calls', () => {
+    for (const f of failures.slice(0, 40)) {
+      const sum = (k) => f.llm_calls.reduce((s, c) => s + c[k], 0);
+      expect(f.completion_tokens).toBe(sum('output_tokens'));
+      expect(f.estimated_cost_usd).toBeCloseTo(sum('cost_usd'), 6);
+    }
+  });
+
+  it('marks escalated analyses with a strong-model call', () => {
+    const escalated = failures.filter((f) => f.model_used === 'claude-sonnet-5-5');
+    expect(escalated.length).toBeGreaterThan(0);
+    for (const f of escalated) expect(f.llm_calls.at(-1).tier).toBe('strong');
+  });
+
+  it('summarises calls like GET /llm/stats', () => {
+    const s = llmStats(failures, 7, NOW);
+    expect(s.calls).toBe(s.by_model.reduce((t, m) => t + m.calls, 0));
+    expect(s.analysis_latency_ms.p50).toBeLessThanOrEqual(s.analysis_latency_ms.p95);
+    expect(s.prompt_cache_hit_ratio).toBeGreaterThan(0.5);
+    expect(s.cost_per_analysis).toBeGreaterThan(0);
+    expect(s.error_rate).toBeLessThan(0.2);
+    expect(llmStats([], 7, NOW).cost_per_analysis).toBeNull();
   });
 });

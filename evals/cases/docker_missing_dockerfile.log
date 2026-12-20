@@ -1,0 +1,8 @@
+2026-11-04T10:15:22.1370000Z ##[group]Run docker/build-push-action@v6
+2026-11-04T10:15:22.3270000Z /usr/bin/docker buildx build --file ./services/worker/Dockerfile --tag ghcr.io/acme/worker:sha-4f2c9e1 .
+2026-11-04T10:15:22.5700000Z #0 building with "builder-7c1e" instance using docker-container driver
+2026-11-04T10:15:22.8660000Z #1 [internal] load build definition from Dockerfile
+2026-11-04T10:15:23.2150000Z #1 transferring dockerfile: 2B done
+2026-11-04T10:15:23.3570000Z #1 DONE 0.0s
+2026-11-04T10:15:23.5520000Z ERROR: failed to solve: failed to read dockerfile: open services/worker/Dockerfile: no such file or directory
+2026-11-04T10:15:23.8000000Z ##[error]buildx failed with: ERROR: failed to solve: failed to read dockerfile: open services/worker/Dockerfile: no such file or directory

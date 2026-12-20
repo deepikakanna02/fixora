@@ -1,0 +1,10 @@
+2026-11-04T10:15:22.1370000Z ##[group]Run go test ./... -race
+2026-11-04T10:15:22.3270000Z ok  	github.com/acme/ledger/internal/money	0.412s
+2026-11-04T10:15:22.5700000Z --- FAIL: TestParseStatement (0.00s)
+2026-11-04T10:15:22.8660000Z     --- FAIL: TestParseStatement/negative_amounts (0.00s)
+2026-11-04T10:15:23.2150000Z         parser_test.go:88: ParseStatement() amount = 12.5, want -12.5
+2026-11-04T10:15:23.3570000Z FAIL
+2026-11-04T10:15:23.5520000Z FAIL	github.com/acme/ledger/internal/parser	0.087s
+2026-11-04T10:15:23.8000000Z ok  	github.com/acme/ledger/internal/store	1.903s
+2026-11-04T10:15:24.1010000Z FAIL
+2026-11-04T10:15:24.4550000Z ##[error]Process completed with exit code 1.

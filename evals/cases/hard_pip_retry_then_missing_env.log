@@ -1,0 +1,16 @@
+[2026-11-20 22:41:03] [Pipeline] sh
+[2026-11-20 22:41:04] + pip install -r requirements.txt
+[2026-11-20 22:41:06] WARNING: Retrying (Retry(total=4, connect=None, read=None, redirect=None, status=None)) after connection broken by 'ReadTimeoutError("HTTPSConnectionPool(host='pypi.org', port=443): Read timed out. (read timeout=15)")': /simple/sqlalchemy/
+[2026-11-20 22:41:09] Collecting sqlalchemy==2.0.36
+[2026-11-20 22:41:09]   Downloading SQLAlchemy-2.0.36-cp312-cp312-manylinux_2_17_x86_64.whl (3.2 MB)
+[2026-11-20 22:41:10] Successfully installed alembic-1.14.0 sqlalchemy-2.0.36 psycopg-3.2.3
+[2026-11-20 22:41:12] [Pipeline] sh
+[2026-11-20 22:41:15] + alembic upgrade head
+[2026-11-20 22:41:15] Traceback (most recent call last):
+[2026-11-20 22:41:16]   File "/var/jenkins/workspace/orders/migrations/env.py", line 14, in <module>
+[2026-11-20 22:41:18]     config.set_main_option("sqlalchemy.url", os.environ["DATABASE_URL"])
+[2026-11-20 22:41:21]                                              ~~~~~~~~~~^^^^^^^^^^^^^^^^
+[2026-11-20 22:41:21]   File "<frozen os>", line 714, in __getitem__
+[2026-11-20 22:41:22] KeyError: 'DATABASE_URL'
+[2026-11-20 22:41:24] ERROR: script returned exit code 1
+[2026-11-20 22:41:27] Finished: FAILURE

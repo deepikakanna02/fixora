@@ -1,0 +1,13 @@
+2026-11-18T14:02:09.0910000Z ##[group]Run terraform apply -auto-approve tfplan
+2026-11-18T14:02:09.2530000Z aws_security_group.workers: Creating...
+2026-11-18T14:02:09.4860000Z aws_security_group.workers: Creation complete after 2s [id=sg-0a9e3c41f2b7d6e18]
+2026-11-18T14:02:09.7900000Z aws_instance.worker[0]: Creating...
+2026-11-18T14:02:10.1650000Z aws_instance.worker[1]: Creating...
+2026-11-18T14:02:10.6110000Z ╷
+2026-11-18T14:02:10.7280000Z │ Error: creating EC2 Instance: operation error EC2: RunInstances, https response error StatusCode: 400, RequestID: 8c1f2e43-5d7b-4a1e-9b3f-2f6d1c0e7a59, api error VcpuLimitExceeded: You have requested more vCPU capacity than your current vCPU limit of 32 allows for the instance bucket that the specified instance type belongs to. Please visit http://aws.amazon.com/contact-us/ec2-request to request an adjustment to this limit.
+2026-11-18T14:02:10.9160000Z │
+2026-11-18T14:02:11.1750000Z │   with aws_instance.worker[1],
+2026-11-18T14:02:11.5050000Z │   on main.tf line 41, in resource "aws_instance" "worker":
+2026-11-18T14:02:11.9060000Z │   41: resource "aws_instance" "worker" {
+2026-11-18T14:02:12.3780000Z ╵
+2026-11-18T14:02:12.5210000Z ##[error]Terraform exited with code 1.

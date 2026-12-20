@@ -1,0 +1,20 @@
+2026-11-18T14:02:09.0910000Z ##[group]Run npm ci
+2026-11-18T14:02:09.2530000Z npm warn deprecated glob@7.2.3: Glob versions prior to v9 are no longer supported
+2026-11-18T14:02:09.4860000Z npm warn retry will retry, error on last attempt: Error: connect ETIMEDOUT 104.16.27.34:443
+2026-11-18T14:02:09.7900000Z added 912 packages, and audited 913 packages in 41s
+2026-11-18T14:02:10.1650000Z ##[group]Run npm test -- --ci
+2026-11-18T14:02:10.6110000Z > api-client@4.1.0 test
+2026-11-18T14:02:10.7280000Z > jest --ci
+2026-11-18T14:02:10.9160000Z PASS src/retry.test.ts
+2026-11-18T14:02:11.1750000Z FAIL src/http.test.ts
+2026-11-18T14:02:11.5050000Z   ● http client › should handle request timeout gracefully
+2026-11-18T14:02:11.9060000Z     expect(received).toBe(expected) // Object.is equality
+2026-11-18T14:02:12.3780000Z     Expected: 504
+2026-11-18T14:02:12.5210000Z     Received: 500
+2026-11-18T14:02:12.7350000Z       58 |     const res = await client.get('/slow', { timeoutMs: 50 });
+2026-11-18T14:02:13.0200000Z     > 59 |     expect(res.status).toBe(504);
+2026-11-18T14:02:13.3760000Z          |                        ^
+2026-11-18T14:02:13.8030000Z       at Object.<anonymous> (src/http.test.ts:59:24)
+2026-11-18T14:02:13.9010000Z Test Suites: 1 failed, 1 passed, 2 total
+2026-11-18T14:02:14.0700000Z Tests:       1 failed, 22 passed, 23 total
+2026-11-18T14:02:14.3100000Z ##[error]Process completed with exit code 1.

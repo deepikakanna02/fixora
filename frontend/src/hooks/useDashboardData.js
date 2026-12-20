@@ -9,7 +9,8 @@ import { api, getFailure } from '../api/client';
 // The demo data generator is only downloaded when the API cannot be reached.
 const loadDemo = () => import('../lib/demoData');
 
-const EMPTY = { list: { items: [], total: 0 }, recent: [], categories: [], cost: null, trend: [], recurring: [] };
+const EMPTY = { list: { items: [], total: 0 }, recent: [], categories: [], cost: null, trend: [], recurring: [], llm: null };
+const LLM_DAYS = 7;
 const RECURRING = { days: 30, min_count: 2, limit: 6 };
 const SAMPLE = 100; // recent analyses used for confidence and escalation figures
 
@@ -31,7 +32,7 @@ export function useDashboardData({ page, pageSize, category, search, signature, 
 
   const fromDemo = useCallback(() => {
     const { failures, lib } = demo.current;
-    const { queryFailures, categoryStats, costStats, trendStats, recurringStats } = lib;
+    const { queryFailures, categoryStats, costStats, trendStats, recurringStats, llmStats } = lib;
     const q = query.current;
     setData({
       list: queryFailures(failures, { page: q.page, page_size: q.pageSize, category: q.category, job_name: q.search, signature: q.signature }),
@@ -40,6 +41,7 @@ export function useDashboardData({ page, pageSize, category, search, signature, 
       cost: costStats(failures),
       trend: trendStats(failures, 30),
       recurring: recurringStats(failures, RECURRING),
+      llm: llmStats(failures, LLM_DAYS),
     });
     setLastUpdated(new Date());
   }, []);
@@ -66,7 +68,7 @@ export function useDashboardData({ page, pageSize, category, search, signature, 
     setRefreshing(true);
     const q = query.current;
     try {
-      // One cheap probe before the five data calls, so an offline API costs a
+      // One cheap probe before the data calls, so an offline API costs a
       // single failed request instead of five.
       if (!liveOk.current) {
         await api.get('/health', { timeout: 2500 });
@@ -77,19 +79,21 @@ export function useDashboardData({ page, pageSize, category, search, signature, 
       if (q.search) params.job_name = q.search;
       if (q.signature) params.signature = q.signature;
       const opts = { timeout: 4000 };
-      const [list, recent, categories, cost, trend, recurring] = await Promise.all([
+      const [list, recent, categories, cost, trend, recurring, llm] = await Promise.all([
         api.get('/failures', { params, ...opts }),
         api.get('/failures', { params: { page: 1, page_size: SAMPLE }, ...opts }),
         api.get('/failures/stats/categories', opts),
         api.get('/failures/stats/cost', opts),
         api.get('/failures/stats/trends', { params: { days: 30 }, ...opts }),
         api.get('/failures/stats/recurring', { params: RECURRING, ...opts }),
+        // Optional: an older API without the LLM log still shows everything else.
+        api.get('/llm/stats', { params: { days: LLM_DAYS }, ...opts }).catch(() => ({ data: null })),
       ]);
       demo.current = null;
       setMode('live');
       setData({
         list: list.data, recent: recent.data.items ?? [], categories: categories.data,
-        cost: cost.data, trend: trend.data, recurring: recurring.data ?? [],
+        cost: cost.data, trend: trend.data, recurring: recurring.data ?? [], llm: llm.data,
       });
       setLastUpdated(new Date());
     } catch {

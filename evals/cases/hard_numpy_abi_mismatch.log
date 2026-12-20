@@ -1,0 +1,12 @@
+2026-11-18T14:02:09.0910000Z ##[group]Run pytest -q tests/
+2026-11-18T14:02:09.2530000Z A module that was compiled using NumPy 1.x cannot be run in
+2026-11-18T14:02:09.4860000Z NumPy 2.1.3 as it may crash. To support both 1.x and 2.x
+2026-11-18T14:02:09.7900000Z versions of NumPy, modules must be compiled with NumPy 2.0.
+2026-11-18T14:02:10.1650000Z Some module may need to rebuild instead e.g. with 'pybind11>=2.12'.
+2026-11-18T14:02:10.6110000Z Traceback (most recent call last):  File "/home/runner/work/geo/geo/tests/conftest.py", line 3, in <module>
+2026-11-18T14:02:10.7280000Z     import shapely
+2026-11-18T14:02:10.9160000Z   File "/opt/hostedtoolcache/Python/3.12.7/x64/lib/python3.12/site-packages/shapely/__init__.py", line 1, in <module>
+2026-11-18T14:02:11.1750000Z     from shapely.lib import GEOSException  # NOQA
+2026-11-18T14:02:11.5050000Z ImportError: numpy.core.multiarray failed to import
+2026-11-18T14:02:11.9060000Z ImportError while loading conftest '/home/runner/work/geo/geo/tests/conftest.py'.
+2026-11-18T14:02:12.3780000Z ##[error]Process completed with exit code 4.

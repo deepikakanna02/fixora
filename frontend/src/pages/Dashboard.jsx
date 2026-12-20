@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import StatsCards from '../components/StatsCards';
 import FailureTable, { FilterBar } from '../components/FailureTable';
 import RecurringCauses from '../components/RecurringCauses';
+import ModelHealth from '../components/ModelHealth';
 import { ChartCard } from '../components/ui';
 import { CATEGORY_LABELS, rankCategories, timeAgo } from '../lib/categories';
 
@@ -133,6 +134,8 @@ export default function Dashboard({ data, mode, refreshing, lastUpdated, onRefre
             selected={signature?.id}
             onSelect={setSignature}
           />
+
+          <ModelHealth stats={data.llm} loading={loading} />
 
           <section id="history" className="history-section" aria-labelledby="history-title">
             <h2 id="history-title" className="section-title">History</h2>

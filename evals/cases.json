@@ -1,0 +1,563 @@
+{
+  "description": "Known-cause CI/CD failures for evaluating fixora. 'real' = captured from a CI run; 'sample' = the repo's original sample logs; 'reconstructed' = written in the exact output format of the named tool, with a single known cause.",
+  "grading": {
+    "category": "expected_category, or one of also_acceptable for cases with two defensible answers",
+    "key_facts": "each entry must appear in root_cause or suggested_fix; 'a|b' accepts either (case-insensitive)",
+    "key_line": "a substring of the log line that shows the cause ('a|b' accepts either line); the first must survive log cleaning, and any of them must be among the cited evidence lines",
+    "difficulty": "'hard' cases contain a misleading keyword or no usual keyword; accuracy is reported for both groups"
+  },
+  "cases": [
+    {
+      "id": "real-fixora-pytest",
+      "file": "evals/cases/real_fixora_pytest_langchain_keyerror.log",
+      "source": "real",
+      "tool": "pytest",
+      "expected_category": "TEST_FAILURE",
+      "key_facts": [
+        "KeyError|template|prompt",
+        "LogProcessor|signature|outdated|renamed"
+      ],
+      "key_line": "KeyError: '\"category\"'|has no attribute 'clean_log'|missing 1 required positional argument",
+      "note": "fixora's own CI, 21 Oct 2026: a LangChain template read the few-shot JSON braces as variables, and tests called LogProcessor methods that had been renamed.",
+      "difficulty": "standard"
+    },
+    {
+      "id": "sample-maven-compile",
+      "file": "tests/sample_logs/maven_build_error.log",
+      "source": "sample",
+      "tool": "maven",
+      "expected_category": "BUILD_ERROR",
+      "key_facts": [
+        "cannot find symbol|MissingDependency",
+        "MyService"
+      ],
+      "key_line": "cannot find symbol",
+      "difficulty": "standard"
+    },
+    {
+      "id": "sample-pytest-assert",
+      "file": "tests/sample_logs/pytest_test_failure.log",
+      "source": "sample",
+      "tool": "pytest",
+      "expected_category": "TEST_FAILURE",
+      "key_facts": [
+        "test_user_login_success|login",
+        "401"
+      ],
+      "key_line": "assert 401 == 200",
+      "difficulty": "standard"
+    },
+    {
+      "id": "sample-npm-oom",
+      "file": "tests/sample_logs/npm_oom_error.log",
+      "source": "sample",
+      "tool": "node",
+      "expected_category": "OOM_KILL",
+      "key_facts": [
+        "heap|memory"
+      ],
+      "key_line": "JavaScript heap out of memory",
+      "difficulty": "standard"
+    },
+    {
+      "id": "sample-docker-copy",
+      "file": "tests/sample_logs/docker_build_error.log",
+      "source": "sample",
+      "tool": "docker",
+      "expected_category": "DOCKER_ERROR",
+      "also_acceptable": [
+        "CONFIG_ERROR"
+      ],
+      "key_facts": [
+        "config/default.yaml|default.yaml",
+        "dockerignore|build context|not found"
+      ],
+      "key_line": "COPY failed",
+      "difficulty": "standard"
+    },
+    {
+      "id": "sample-curl-timeout",
+      "file": "tests/sample_logs/network_timeout.log",
+      "source": "sample",
+      "tool": "curl",
+      "expected_category": "NETWORK_TIMEOUT",
+      "key_facts": [
+        "dl.google.com|chrome",
+        "timed out|timeout"
+      ],
+      "key_line": "Connection timed out",
+      "difficulty": "standard"
+    },
+    {
+      "id": "sample-pip-conflict",
+      "file": "tests/sample_logs/dependency_error.log",
+      "source": "sample",
+      "tool": "pip",
+      "expected_category": "DEPENDENCY_ERROR",
+      "key_facts": [
+        "conflict",
+        "pandas|numpy|version"
+      ],
+      "key_line": "conflicting dependencies",
+      "difficulty": "standard"
+    },
+    {
+      "id": "tsc-type-error",
+      "file": "evals/cases/tsc_type_error.log",
+      "source": "reconstructed",
+      "tool": "tsc",
+      "expected_category": "BUILD_ERROR",
+      "key_facts": [
+        "CartSummary|useCheckout",
+        "undefined|null|TS2322|TS2345|type"
+      ],
+      "key_line": "error TS2322",
+      "difficulty": "standard"
+    },
+    {
+      "id": "go-build-undefined",
+      "file": "evals/cases/go_build_undefined.log",
+      "source": "reconstructed",
+      "tool": "go",
+      "expected_category": "BUILD_ERROR",
+      "key_facts": [
+        "ErrNoRow|ErrNoRows|undefined",
+        "accounts.go"
+      ],
+      "key_line": "undefined: pgx.ErrNoRow|cannot use id",
+      "difficulty": "standard"
+    },
+    {
+      "id": "rust-mismatched-types",
+      "file": "evals/cases/rust_mismatched_types.log",
+      "source": "reconstructed",
+      "tool": "cargo",
+      "expected_category": "BUILD_ERROR",
+      "key_facts": [
+        "Duration",
+        "u64|mismatched"
+      ],
+      "key_line": "mismatched types|expected `u64`, found `Duration`",
+      "difficulty": "standard"
+    },
+    {
+      "id": "gradle-kotlin-unresolved",
+      "file": "evals/cases/gradle_kotlin_unresolved.log",
+      "source": "reconstructed",
+      "tool": "gradle",
+      "expected_category": "BUILD_ERROR",
+      "key_facts": [
+        "formatCurrency|trackEvent|Unresolved",
+        "PaymentViewModel"
+      ],
+      "key_line": "Unresolved reference",
+      "difficulty": "standard"
+    },
+    {
+      "id": "jest-expectation",
+      "file": "evals/cases/jest_expectation.log",
+      "source": "reconstructed",
+      "tool": "jest",
+      "expected_category": "TEST_FAILURE",
+      "key_facts": [
+        "discount|loyalty",
+        "90|100"
+      ],
+      "key_line": "Expected: 90|Received: 100|applies the loyalty discount",
+      "difficulty": "standard"
+    },
+    {
+      "id": "go-test-fail",
+      "file": "evals/cases/go_test_fail.log",
+      "source": "reconstructed",
+      "tool": "go test",
+      "expected_category": "TEST_FAILURE",
+      "key_facts": [
+        "TestParseStatement|negative",
+        "-12.5|sign|negative"
+      ],
+      "key_line": "want -12.5|TestParseStatement/negative_amounts",
+      "difficulty": "standard"
+    },
+    {
+      "id": "maven-surefire-failure",
+      "file": "evals/cases/maven_surefire_failure.log",
+      "source": "reconstructed",
+      "tool": "maven",
+      "expected_category": "TEST_FAILURE",
+      "key_facts": [
+        "taxIsRoundedHalfUp|rounding|round",
+        "18.45|18.44"
+      ],
+      "key_line": "expected: <18.45> but was: <18.44>",
+      "difficulty": "standard"
+    },
+    {
+      "id": "npm-eresolve-peer",
+      "file": "evals/cases/npm_eresolve_peer.log",
+      "source": "reconstructed",
+      "tool": "npm",
+      "expected_category": "DEPENDENCY_ERROR",
+      "key_facts": [
+        "react-beautiful-dnd",
+        "react@19|React 19|peer"
+      ],
+      "key_line": "peer react@|react-beautiful-dnd@13.1.1|Could not resolve dependency",
+      "difficulty": "standard"
+    },
+    {
+      "id": "go-missing-sum",
+      "file": "evals/cases/go_missing_sum.log",
+      "source": "reconstructed",
+      "tool": "go",
+      "expected_category": "DEPENDENCY_ERROR",
+      "also_acceptable": [
+        "BUILD_ERROR"
+      ],
+      "key_facts": [
+        "go.sum",
+        "rs/cors|go get|go mod tidy"
+      ],
+      "key_line": "missing go.sum entry",
+      "difficulty": "standard"
+    },
+    {
+      "id": "poetry-solver-conflict",
+      "file": "evals/cases/poetry_solver_conflict.log",
+      "source": "reconstructed",
+      "tool": "poetry",
+      "expected_category": "DEPENDENCY_ERROR",
+      "key_facts": [
+        "torchvision",
+        "torch"
+      ],
+      "key_line": "version solving failed",
+      "difficulty": "standard"
+    },
+    {
+      "id": "maven-artifact-not-found",
+      "file": "evals/cases/maven_artifact_not_found.log",
+      "source": "reconstructed",
+      "tool": "maven",
+      "expected_category": "DEPENDENCY_ERROR",
+      "key_facts": [
+        "common-events",
+        "2.3.1|not found|repository|published"
+      ],
+      "key_line": "common-events:jar:2.3.1 was not found|Could not resolve dependencies",
+      "difficulty": "standard"
+    },
+    {
+      "id": "docker-registry-dns",
+      "file": "evals/cases/docker_registry_dns.log",
+      "source": "reconstructed",
+      "tool": "docker",
+      "expected_category": "NETWORK_TIMEOUT",
+      "key_facts": [
+        "DNS|lookup|resolve",
+        "registry-1.docker.io|Docker Hub|registry"
+      ],
+      "key_line": "i/o timeout",
+      "difficulty": "standard"
+    },
+    {
+      "id": "pip-read-timeout",
+      "file": "evals/cases/pip_read_timeout.log",
+      "source": "reconstructed",
+      "tool": "pip",
+      "expected_category": "NETWORK_TIMEOUT",
+      "key_facts": [
+        "timeout|timed out",
+        "pythonhosted|PyPI|scipy"
+      ],
+      "key_line": "Read timed out",
+      "difficulty": "standard"
+    },
+    {
+      "id": "k8s-runner-oomkilled",
+      "file": "evals/cases/k8s_runner_oomkilled.log",
+      "source": "reconstructed",
+      "tool": "gitlab-runner",
+      "expected_category": "OOM_KILL",
+      "key_facts": [
+        "OOMKilled|memory|137",
+        "4Gi|limit|xdist|-n 8|workers|parallel"
+      ],
+      "key_line": "OOMKilled",
+      "difficulty": "standard"
+    },
+    {
+      "id": "gradle-java-heap",
+      "file": "evals/cases/gradle_java_heap.log",
+      "source": "reconstructed",
+      "tool": "gradle",
+      "expected_category": "OOM_KILL",
+      "key_facts": [
+        "heap",
+        "SegmentMerger|test|maxHeapSize|-Xmx|jvmargs"
+      ],
+      "key_line": "java.lang.OutOfMemoryError: Java heap space",
+      "difficulty": "standard"
+    },
+    {
+      "id": "docker-missing-dockerfile",
+      "file": "evals/cases/docker_missing_dockerfile.log",
+      "source": "reconstructed",
+      "tool": "docker buildx",
+      "expected_category": "DOCKER_ERROR",
+      "also_acceptable": [
+        "CONFIG_ERROR"
+      ],
+      "key_facts": [
+        "Dockerfile",
+        "services/worker|path|file|context"
+      ],
+      "key_line": "failed to read dockerfile",
+      "difficulty": "standard"
+    },
+    {
+      "id": "docker-push-denied",
+      "file": "evals/cases/docker_push_denied.log",
+      "source": "reconstructed",
+      "tool": "docker",
+      "expected_category": "CONFIG_ERROR",
+      "also_acceptable": [
+        "DOCKER_ERROR",
+        "DEPLOY_ERROR"
+      ],
+      "key_facts": [
+        "token|scope|permission",
+        "ghcr|push|packages"
+      ],
+      "key_line": "denied: permission_denied",
+      "difficulty": "standard"
+    },
+    {
+      "id": "gha-missing-input",
+      "file": "evals/cases/gha_missing_input.log",
+      "source": "reconstructed",
+      "tool": "github-actions",
+      "expected_category": "CONFIG_ERROR",
+      "key_facts": [
+        "role-to-assume",
+        "input|secret|variable|empty"
+      ],
+      "key_line": "Input required and not supplied: role-to-assume",
+      "difficulty": "standard"
+    },
+    {
+      "id": "k8s-yaml-parse",
+      "file": "evals/cases/k8s_yaml_parse.log",
+      "source": "reconstructed",
+      "tool": "kubectl",
+      "expected_category": "CONFIG_ERROR",
+      "also_acceptable": [
+        "DEPLOY_ERROR"
+      ],
+      "key_facts": [
+        "YAML|yaml",
+        "deployment.yaml|line 23"
+      ],
+      "key_line": "did not find expected key",
+      "difficulty": "standard"
+    },
+    {
+      "id": "terraform-no-credentials",
+      "file": "evals/cases/terraform_no_credentials.log",
+      "source": "reconstructed",
+      "tool": "terraform",
+      "expected_category": "CONFIG_ERROR",
+      "key_facts": [
+        "credential",
+        "AWS|aws|OIDC|role|secret"
+      ],
+      "key_line": "No valid credential sources found",
+      "difficulty": "standard"
+    },
+    {
+      "id": "eslint-max-warnings",
+      "file": "evals/cases/eslint_max_warnings.log",
+      "source": "reconstructed",
+      "tool": "eslint",
+      "expected_category": "LINT_ERROR",
+      "key_facts": [
+        "useMemo|no-unused-vars|unused",
+        "max-warnings|warning|exhaustive-deps"
+      ],
+      "key_line": "'useMemo' is defined but never used",
+      "difficulty": "standard"
+    },
+    {
+      "id": "ruff-unused-import",
+      "file": "evals/cases/ruff_unused_import.log",
+      "source": "reconstructed",
+      "tool": "ruff",
+      "expected_category": "LINT_ERROR",
+      "key_facts": [
+        "F401|os|unused",
+        "E501|line too long|users.py"
+      ],
+      "key_line": "F401|E501",
+      "difficulty": "standard"
+    },
+    {
+      "id": "mypy-type-errors",
+      "file": "evals/cases/mypy_type_errors.log",
+      "source": "reconstructed",
+      "tool": "mypy",
+      "expected_category": "LINT_ERROR",
+      "also_acceptable": [
+        "BUILD_ERROR"
+      ],
+      "key_facts": [
+        "payments.py|Optional|Decimal",
+        "charge|str|int|arg-type"
+      ],
+      "key_line": "Incompatible return value type",
+      "difficulty": "standard"
+    },
+    {
+      "id": "kubectl-rollout-deadline",
+      "file": "evals/cases/kubectl_rollout_deadline.log",
+      "source": "reconstructed",
+      "tool": "kubectl",
+      "expected_category": "DEPLOY_ERROR",
+      "key_facts": [
+        "CrashLoopBackOff|crash",
+        "progress deadline|rollout|checkout"
+      ],
+      "key_line": "exceeded its progress deadline",
+      "difficulty": "standard"
+    },
+    {
+      "id": "helm-operation-in-progress",
+      "file": "evals/cases/helm_operation_in_progress.log",
+      "source": "reconstructed",
+      "tool": "helm",
+      "expected_category": "DEPLOY_ERROR",
+      "key_facts": [
+        "another operation|in progress|pending|locked",
+        "helm rollback|helm history|release"
+      ],
+      "key_line": "another operation (install/upgrade/rollback) is in progress",
+      "difficulty": "standard"
+    },
+    {
+      "id": "ecs-services-stable",
+      "file": "evals/cases/ecs_services_stable.log",
+      "source": "reconstructed",
+      "tool": "aws ecs",
+      "expected_category": "DEPLOY_ERROR",
+      "key_facts": [
+        "servicesStable|stable|did not stabili",
+        "task|health|ECS|events"
+      ],
+      "key_line": "servicesStable",
+      "difficulty": "standard"
+    },
+    {
+      "id": "runner-shutdown",
+      "file": "evals/cases/runner_shutdown.log",
+      "source": "reconstructed",
+      "tool": "github-actions",
+      "expected_category": "UNKNOWN",
+      "also_acceptable": [
+        "NETWORK_TIMEOUT"
+      ],
+      "key_facts": [
+        "shutdown|cancel|runner",
+        "re-run|retry|preempt|infrastructure|spot"
+      ],
+      "key_line": "received a shutdown signal",
+      "note": "The log does not say why the runner stopped; UNKNOWN with low confidence is the right answer.",
+      "difficulty": "standard"
+    },
+    {
+      "id": "hard-jest-timeout-name",
+      "file": "evals/cases/hard_jest_timeout_in_test_name.log",
+      "source": "reconstructed",
+      "tool": "jest",
+      "expected_category": "TEST_FAILURE",
+      "key_facts": [
+        "504|500|status",
+        "timeout gracefully|http client|http.test"
+      ],
+      "key_line": "Expected: 504|Received: 500|should handle request timeout gracefully",
+      "difficulty": "hard",
+      "note": "Red herring: 'timeout' in the test name and a recovered npm ETIMEDOUT retry; the failure is an assertion."
+    },
+    {
+      "id": "hard-pip-retry-missing-env",
+      "file": "evals/cases/hard_pip_retry_then_missing_env.log",
+      "source": "reconstructed",
+      "tool": "alembic",
+      "expected_category": "CONFIG_ERROR",
+      "key_facts": [
+        "DATABASE_URL",
+        "environment|env var|variable|secret|credential"
+      ],
+      "key_line": "KeyError: 'DATABASE_URL'",
+      "difficulty": "hard",
+      "note": "Red herring: a pip read timeout that recovered; the job fails on a missing environment variable."
+    },
+    {
+      "id": "hard-docker-runs-tests",
+      "file": "evals/cases/hard_docker_build_runs_failing_tests.log",
+      "source": "reconstructed",
+      "tool": "docker + jest",
+      "expected_category": "TEST_FAILURE",
+      "key_facts": [
+        "tax|107|100",
+        "totals|cart"
+      ],
+      "key_line": "adds sales tax to the subtotal|Expected: 107|Received: 100",
+      "difficulty": "hard",
+      "note": "The Docker build fails only because a test inside it fails; the fix is in the code, not the Dockerfile."
+    },
+    {
+      "id": "hard-cypress-timed-out",
+      "file": "evals/cases/hard_cypress_timed_out_element.log",
+      "source": "reconstructed",
+      "tool": "cypress",
+      "expected_category": "TEST_FAILURE",
+      "key_facts": [
+        "pay-now|element|selector",
+        "checkout|saved card|payment"
+      ],
+      "key_line": "Expected to find element: `[data-cy=pay-now]`",
+      "difficulty": "hard",
+      "note": "Red herring: Cypress reports a missing element as 'Timed out retrying'; nothing on the network failed."
+    },
+    {
+      "id": "hard-terraform-vcpu-quota",
+      "file": "evals/cases/hard_terraform_vcpu_quota.log",
+      "source": "reconstructed",
+      "tool": "terraform",
+      "expected_category": "DEPLOY_ERROR",
+      "also_acceptable": [
+        "CONFIG_ERROR"
+      ],
+      "key_facts": [
+        "VcpuLimitExceeded|vCPU|quota|limit",
+        "32|increase|request|instance type|smaller"
+      ],
+      "key_line": "VcpuLimitExceeded",
+      "difficulty": "hard",
+      "note": "No usual keyword: an AWS account quota blocks the apply."
+    },
+    {
+      "id": "hard-numpy-abi",
+      "file": "evals/cases/hard_numpy_abi_mismatch.log",
+      "source": "reconstructed",
+      "tool": "pytest",
+      "expected_category": "DEPENDENCY_ERROR",
+      "key_facts": [
+        "NumPy 2|numpy 2|NumPy 1.x|numpy<2|ABI",
+        "shapely|rebuild|pin|upgrade"
+      ],
+      "key_line": "compiled using NumPy 1.x|numpy.core.multiarray failed to import",
+      "difficulty": "hard",
+      "note": "An import error whose cause is a binary incompatibility after NumPy 2 was installed."
+    }
+  ]
+}

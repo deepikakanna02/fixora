@@ -1,0 +1,16 @@
+[2026-11-12 03:04:10] Started by an SCM change
+[2026-11-12 03:04:11] [Pipeline] sh
+[2026-11-12 03:04:13] + ./gradlew assembleRelease --no-daemon
+[2026-11-12 03:04:13] Downloading https://services.gradle.org/distributions/gradle-8.11-bin.zip
+[2026-11-12 03:04:14] > Task :app:preBuild UP-TO-DATE
+[2026-11-12 03:04:16] > Task :app:compileReleaseKotlin FAILED
+[2026-11-12 03:04:16] e: file:///var/jenkins/workspace/android-app/app/src/main/java/com/acme/pay/PaymentViewModel.kt:42:33 Unresolved reference 'formatCurrency'.
+[2026-11-12 03:04:17] e: file:///var/jenkins/workspace/android-app/app/src/main/java/com/acme/pay/PaymentViewModel.kt:57:9 Unresolved reference 'trackEvent'.
+[2026-11-12 03:04:19] FAILURE: Build failed with an exception.
+[2026-11-12 03:04:19] * What went wrong:
+[2026-11-12 03:04:20] Execution failed for task ':app:compileReleaseKotlin'.
+[2026-11-12 03:04:22] > A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+[2026-11-12 03:04:22]    > Compilation error. See log for more details
+[2026-11-12 03:04:23] BUILD FAILED in 1m 52s
+[2026-11-12 03:04:25] ERROR: script returned exit code 1
+[2026-11-12 03:04:25] Finished: FAILURE

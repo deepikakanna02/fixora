@@ -1,0 +1,7 @@
+2026-11-04T10:15:22.1370000Z ##[group]Run ./scripts/e2e.sh
+2026-11-04T10:15:22.3270000Z Starting docker compose stack...
+2026-11-04T10:15:22.5700000Z  Container e2e-db-1  Started
+2026-11-04T10:15:22.8660000Z  Container e2e-api-1  Started
+2026-11-04T10:15:23.2150000Z Waiting for http://localhost:8080/health (attempt 4/60)
+2026-11-04T10:15:23.3570000Z ##[error]The runner has received a shutdown signal. This can happen when the runner service is stopped, or a manually started runner is canceled.
+2026-11-04T10:15:23.5520000Z ##[error]The operation was canceled.

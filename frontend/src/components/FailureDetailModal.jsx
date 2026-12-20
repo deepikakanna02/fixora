@@ -202,6 +202,63 @@ export default function FailureDetailModal({ failure: summary, originRect, onClo
           <p className="muted">No log was stored for this failure.</p>
         )}
       </section>
+
+      {failure.llm_calls?.length > 0 && <ModelCalls calls={failure.llm_calls} />}
     </Dialog>
+  );
+}
+
+const TIER_LABELS = { fast: 'first pass', strong: 'escalated', fallback: 'fallback' };
+const STATUS_LABELS = {
+  ok: 'ok', timeout: 'timed out', overloaded: 'overloaded', rate_limited: 'rate limited',
+  connection_error: 'connection error', error: 'error', refused: 'declined',
+  truncated: 'cut off', invalid: 'invalid answer',
+};
+
+/** Every request made for this analysis, retries included, as the API logged them. */
+export function ModelCalls({ calls }) {
+  const failed = calls.filter((c) => c.status !== 'ok').length;
+  const ms = calls.reduce((t, c) => t + c.latency_ms, 0);
+  return (
+    <details className="calls">
+      <summary>
+        Model calls <span className="muted">· {calls.length} {calls.length === 1 ? 'request' : 'requests'}
+          {failed ? `, ${failed} failed` : ''} · {(ms / 1000).toFixed(1)} s</span>
+      </summary>
+      <div className="table-scroll">
+        <table className="mini-table calls-table">
+          <thead>
+            <tr>
+              <th scope="col">Model</th>
+              <th scope="col">Outcome</th>
+              <th scope="col" className="num">Latency</th>
+              <th scope="col" className="num">Tokens in (cached) / out</th>
+              <th scope="col" className="num">Cost</th>
+            </tr>
+          </thead>
+          <tbody>
+            {calls.map((c) => (
+              <tr key={c.id ?? `${c.model}-${c.tier}-${c.attempt}`}>
+                <td>
+                  {modelName(c.model)} <span className="muted">· {TIER_LABELS[c.tier] || c.tier}
+                    {c.attempt > 1 ? `, try ${c.attempt}` : ''}</span>
+                </td>
+                <td>
+                  <span className={`call-status ${c.status === 'ok' ? 'is-ok' : 'is-bad'}`} title={c.error || undefined}>
+                    {STATUS_LABELS[c.status] || c.status}
+                  </span>
+                </td>
+                <td className="num tnum">{c.latency_ms < 1000 ? `${Math.round(c.latency_ms)} ms` : `${(c.latency_ms / 1000).toFixed(1)} s`}</td>
+                <td className="num tnum">
+                  {(c.input_tokens + c.cache_read_tokens + c.cache_write_tokens).toLocaleString()}
+                  {c.cache_read_tokens ? ` (${c.cache_read_tokens.toLocaleString()})` : ''} / {c.output_tokens.toLocaleString()}
+                </td>
+                <td className="num tnum">${c.cost_usd.toFixed(5)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
   );
 }

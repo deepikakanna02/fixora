@@ -1,0 +1,8 @@
+2026-11-04T10:15:22.1370000Z ##[group]Run poetry install --no-interaction
+2026-11-04T10:15:22.3270000Z Creating virtualenv ml-service in /home/runner/work/ml-service/ml-service/.venv
+2026-11-04T10:15:22.5700000Z Updating dependencies
+2026-11-04T10:15:22.8660000Z Resolving dependencies...
+2026-11-04T10:15:23.2150000Z Because no versions of torchvision match >0.20.0,<0.21.0
+2026-11-04T10:15:23.3570000Z  and torchvision (0.20.0) depends on torch (2.5.0), torchvision (>=0.20.0,<0.21.0) requires torch (2.5.0).
+2026-11-04T10:15:23.5520000Z So, because ml-service depends on both torch (2.4.1) and torchvision (^0.20.0), version solving failed.
+2026-11-04T10:15:23.8000000Z ##[error]Process completed with exit code 1.
