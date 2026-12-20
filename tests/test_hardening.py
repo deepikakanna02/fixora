@@ -294,3 +294,29 @@ async def test_each_request_writes_one_access_line(client: AsyncClient, caplog):
     assert lines[0].status == resp.status_code == 200
     assert lines[0].path == "/failures" and lines[0].duration_ms >= 0
     assert JsonFormatter().format(lines[0]).count("trace-1") == 1
+
+
+# ---------------------------------------------------------------------------
+# Client address behind proxies
+# ---------------------------------------------------------------------------
+
+def _scope(xff=None):
+    headers = [(b"x-forwarded-for", xff.encode())] if xff else []
+    return {"type": "http", "headers": headers, "client": ("10.0.0.9", 5000)}
+
+
+def test_forwarded_headers_are_ignored_unless_trusted():
+    from app.middleware import client_ip
+    with patch("app.middleware.TRUST_PROXY_HEADERS", False):
+        assert client_ip(_scope("1.2.3.4")) == "10.0.0.9"
+
+
+def test_a_spoofed_forwarded_entry_does_not_change_the_client():
+    from app.middleware import client_ip
+    # The client sent "X-Forwarded-For: 6.6.6.6"; our one proxy appended the real address.
+    with patch("app.middleware.TRUST_PROXY_HEADERS", True), patch("app.middleware.TRUSTED_PROXY_HOPS", 1):
+        assert client_ip(_scope("6.6.6.6, 203.0.113.7")) == "203.0.113.7"
+        assert client_ip(_scope("203.0.113.7")) == "203.0.113.7"
+        assert client_ip(_scope()) == "10.0.0.9"
+    with patch("app.middleware.TRUST_PROXY_HEADERS", True), patch("app.middleware.TRUSTED_PROXY_HOPS", 2):
+        assert client_ip(_scope("6.6.6.6, 203.0.113.7, 10.1.1.1")) == "203.0.113.7"

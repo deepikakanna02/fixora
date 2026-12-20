@@ -85,9 +85,65 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # Every PR: build both images and prove the API image starts, answers its
+  # health checks and runs as a non-root user. Nothing is pushed.
   docker:
-    name: Build and push image
-    needs: [lint, backend, frontend]
+    name: Docker build and smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - name: Build API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: fixora-api:ci
+          build-args: APP_VERSION=${{ github.sha }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+      - name: Build dashboard image
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          load: true
+          tags: fixora-web:ci
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+      - name: Smoke test
+        run: |
+          docker run -d --name api -p 8000:8000 -e PORT=8000 \
+            -e CELERY_ENABLED=false -e CHROMA_ENABLED=false fixora-api:ci
+          docker run -d --name web -p 8080:8080 fixora-web:ci
+          for i in $(seq 1 30); do curl -fsS localhost:8000/health/live && break; sleep 2; done
+          echo; curl -fsS localhost:8000/health | tee health.json; echo
+          # No API key in CI, so "degraded" is the expected answer; the database must be up.
+          jq -e '.checks.database.status == "ok" and .version == "${{ github.sha }}"' health.json
+          test "$(docker exec api id -u)" = "10001"
+          curl -fsS -o /dev/null -w "dashboard %{http_code}\n" localhost:8080/
+          curl -fsS -o /dev/null -w "spa fallback %{http_code}\n" localhost:8080/some/deep/link
+          docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep ':ci'
+      - name: Container logs
+        if: failure()
+        run: docker logs api; docker logs web
+
+  terraform:
+    name: Terraform validate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform/aws-ec2
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+      # No AWS credentials: format, provider schema and references only.
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate
+
+  publish:
+    name: Push API image
+    needs: [lint, backend, frontend, docker]
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
@@ -105,6 +161,8 @@ jobs:
         with:
           context: .
           push: true
-          tags: ghcr.io/${{ github.repository }}/api:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          build-args: APP_VERSION=${{ github.sha }}
+          tags: |
+            ghcr.io/${{ github.repository }}/api:latest
+            ghcr.io/${{ github.repository }}/api:${{ github.sha }}
+          cache-from: type=gha,scope=api

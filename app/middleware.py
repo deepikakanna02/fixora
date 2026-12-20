@@ -29,6 +29,8 @@ logger = logging.getLogger("app.access")
 _VALID_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 MAX_BODY_BYTES = int(os.getenv("MAX_BODY_BYTES", str(6 * 1024 * 1024)))
 TRUST_PROXY_HEADERS = os.getenv("TRUST_PROXY_HEADERS", "false").lower() == "true"
+# How many proxies you run in front of the app (Render, an ALB, nginx...).
+TRUSTED_PROXY_HOPS = max(1, int(os.getenv("TRUSTED_PROXY_HOPS", "1")))
 
 
 def _header(scope, name: bytes) -> str | None:
@@ -39,10 +41,18 @@ def _header(scope, name: bytes) -> str | None:
 
 
 def client_ip(scope) -> str:
+    """The address rate limits and logs use.
+
+    Behind proxies, X-Forwarded-For is "client-sent, ..., proxy-added". The
+    leftmost entries are whatever the client typed, so trusting them would
+    let anyone dodge the rate limit; the entry added by the outermost of our
+    own proxies (TRUSTED_PROXY_HOPS from the right) is the real client.
+    """
     if TRUST_PROXY_HEADERS:
         forwarded = _header(scope, b"x-forwarded-for")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
+        hops = [h.strip() for h in (forwarded or "").split(",") if h.strip()]
+        if hops:
+            return hops[-min(TRUSTED_PROXY_HOPS, len(hops))]
     client = scope.get("client")
     return client[0] if client else "unknown"
 

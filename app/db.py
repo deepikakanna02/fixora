@@ -5,8 +5,12 @@ from sqlalchemy.orm import declarative_base
 DATABASE_URL = os.getenv("DATABASE_URL")
 SQLITE_FALLBACK = os.getenv("SQLITE_FALLBACK", "true").lower() == "true"
 
+# Where the SQLite file lives when no DATABASE_URL is used (the image sets
+# /app/data/fixora.db, inside its volume, so history survives restarts).
+SQLITE_PATH = os.getenv("SQLITE_PATH", "./devops_assistant.db")
+
 if not DATABASE_URL or SQLITE_FALLBACK:
-    DATABASE_URL = "sqlite+aiosqlite:///./devops_assistant.db"
+    DATABASE_URL = f"sqlite+aiosqlite:///{SQLITE_PATH}"
 
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
 
