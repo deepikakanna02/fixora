@@ -1,0 +1,25 @@
+# Only app/ and scripts/ are copied into the image; keep everything else
+# (secrets above all) out of the build context.
+.git
+.github
+.venv
+.env
+.env.*
+**/__pycache__
+**/*.py[co]
+*.db
+chroma_data
+coverage.xml
+.coverage
+.pytest_cache
+.ruff_cache
+.claude
+.design-preview
+frontend
+fixora
+infra
+docs
+tests
+evals
+jenkins
+interview-prep.md

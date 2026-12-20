@@ -1,0 +1,37 @@
+#!/bin/bash
+# First boot: install Docker, read secrets from Parameter Store, run the API
+# on port 80 with a restart policy. Output goes to /var/log/fixora-setup.log.
+set -euo pipefail
+exec > >(tee -a /var/log/fixora-setup.log) 2>&1
+
+dnf install -y docker
+systemctl enable --now docker
+
+param() {
+  aws ssm get-parameter --region "${region}" --name "$1" --with-decryption \
+    --query Parameter.Value --output text
+}
+
+%{ if registry_token_parameter != "" ~}
+param "${registry_token_parameter}" | docker login ghcr.io -u "${registry_user}" --password-stdin
+%{ endif ~}
+
+# The key goes into a root-only env file, not the command line (visible in ps).
+install -m 600 /dev/null /etc/fixora.env
+echo "ANTHROPIC_API_KEY=$(param "${anthropic_key_parameter}")" >> /etc/fixora.env
+cat >> /etc/fixora.env <<'ENV'
+SQLITE_FALLBACK=true
+CELERY_ENABLED=false
+CHROMA_ENABLED=false
+LOG_FORMAT=json
+ENV
+echo "CORS_ORIGINS=${cors_origins}" >> /etc/fixora.env
+
+docker pull "${image}"
+docker volume create fixora-data
+docker run -d --name fixora-api --restart unless-stopped \
+  -p 80:8000 \
+  --env-file /etc/fixora.env \
+  -v fixora-data:/app/data \
+  --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
+  "${image}"

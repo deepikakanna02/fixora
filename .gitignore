@@ -147,3 +147,13 @@ evals/results/
 
 # Throwaway design previews
 .design-preview/
+
+# Terraform: state holds resource details, plans may hold secrets
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+*.tfvars
+!*.tfvars.example
+.terraform.lock.hcl.bak

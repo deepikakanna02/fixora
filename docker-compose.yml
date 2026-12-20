@@ -1,85 +1,82 @@
+# The full stack on one machine:
+#   cp .env.example .env    # add ANTHROPIC_API_KEY (optional: without it the API runs, analyses fail)
+#   docker compose up --build
+# Dashboard http://localhost:8080   API http://localhost:8000/docs
+#
+# Postgres and Redis are only reachable inside the compose network. The
+# database password defaults to a local-only value; set POSTGRES_PASSWORD in
+# .env for anything shared.
+
+x-api-env: &api-env
+  DATABASE_URL: postgresql+asyncpg://fixora:${POSTGRES_PASSWORD:-fixora-local}@postgres:5432/fixora
+  SQLITE_FALLBACK: "false"
+  REDIS_URL: redis://redis:6379/0
+  CELERY_ENABLED: "true"
+  CHROMA_ENABLED: "true"
+  CHROMA_PERSIST_DIR: /app/data/chroma
+  CORS_ORIGINS: http://localhost:8080
+
 services:
   api:
     build:
       context: .
-      dockerfile: Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-local}
+    image: fixora-api:local
     ports:
       - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *api-env
+    volumes:
+      - chroma_data:/app/data/chroma
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
-    env_file: .env
-    environment:
-      - DATABASE_URL=postgresql+asyncpg://user:pass@postgres:5432/devops_assistant
-      - REDIS_URL=redis://redis:6379/0
-      - SQLITE_FALLBACK=false
-      - CELERY_ENABLED=true
-      - CHROMA_PERSIST_DIR=/app/chroma_data
-    volumes:
-      - ./chroma_data:/app/chroma_data
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 20s
-    networks:
-      - devops-net
+    restart: unless-stopped
 
   worker:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: fixora-api:local
     command: celery -A app.celery_app worker -Q analysis --loglevel=info --concurrency=2
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *api-env
+    volumes:
+      - chroma_data:/app/data/chroma
     depends_on:
       api:
         condition: service_started
-      redis:
-        condition: service_healthy
-      postgres:
-        condition: service_healthy
-    env_file: .env
-    environment:
-      - DATABASE_URL=postgresql+asyncpg://user:pass@postgres:5432/devops_assistant
-      - REDIS_URL=redis://redis:6379/0
-      - SQLITE_FALLBACK=false
-      - CELERY_ENABLED=true
-      - CHROMA_PERSIST_DIR=/app/chroma_data
-    volumes:
-      - ./chroma_data:/app/chroma_data
     healthcheck:
       test: ["CMD-SHELL", "celery -A app.celery_app inspect ping --timeout=5"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 40s
-    networks:
-      - devops-net
+    restart: unless-stopped
 
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: devops_assistant
-      POSTGRES_USER: user
-      POSTGRES_PASSWORD: pass
+      POSTGRES_DB: fixora
+      POSTGRES_USER: fixora
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fixora-local}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U user -d devops_assistant"]
+      test: ["CMD-SHELL", "pg_isready -U fixora -d fixora"]
       interval: 10s
       timeout: 5s
       retries: 5
-    networks:
-      - devops-net
+    restart: unless-stopped
 
   redis:
     image: redis:7-alpine
-    ports:
-      - "6379:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -87,26 +84,21 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-    networks:
-      - devops-net
+    restart: unless-stopped
 
-  frontend:
+  web:
     build:
       context: ./frontend
-      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: http://localhost:8000
+        VITE_WS_URL: ws://localhost:8000
     ports:
-      - "5173:5173"
-    environment:
-      - VITE_API_URL=http://localhost:8000
-      - VITE_WS_URL=ws://localhost:8000
+      - "8080:8080"
     depends_on:
       - api
-    networks:
-      - devops-net
+    restart: unless-stopped
 
 volumes:
   postgres_data:
   redis_data:
-
-networks:
-  devops-net:
+  chroma_data:

@@ -1,0 +1,37 @@
+# Render Blueprint: the API on Render's free plan (no card needed).
+# New > Blueprint > pick this repo. Then set the two `sync: false` values in
+# the dashboard; they are secrets or deployment-specific and never committed.
+#
+# Free-plan limits, by design of this setup:
+#   - sleeps after 15 min idle; the first request then takes ~1 min
+#     (the dashboard shows demo data until the API answers)
+#   - 512 MB RAM, so the vector store (ChromaDB + an embedding model) is off
+#   - the disk is wiped on every deploy and restart, so SQLite history is
+#     temporary; a managed Postgres would fix that (Render's free one expires
+#     after 30 days, paid ones are not used here)
+services:
+  - type: web
+    name: fixora-api
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health/live
+    envVars:
+      - key: ANTHROPIC_API_KEY
+        sync: false            # set in the dashboard; without it the API runs but analyses fail
+      - key: CORS_ORIGINS
+        sync: false            # the dashboard's URL, e.g. https://fixora.vercel.app
+      - key: SQLITE_FALLBACK
+        value: "true"
+      - key: CELERY_ENABLED
+        value: "false"         # no Redis on the free plan; analyses run in the API process
+      - key: CHROMA_ENABLED
+        value: "false"
+      - key: TRUST_PROXY_HEADERS
+        value: "true"          # Render's proxy sets X-Forwarded-For
+      - key: RATE_LIMIT_ANALYZE_PER_MINUTE
+        value: "5"             # a public demo: keep model spend bounded
+      - key: LOG_FORMAT
+        value: json
