@@ -320,3 +320,11 @@ def test_a_spoofed_forwarded_entry_does_not_change_the_client():
         assert client_ip(_scope()) == "10.0.0.9"
     with patch("app.middleware.TRUST_PROXY_HEADERS", True), patch("app.middleware.TRUSTED_PROXY_HOPS", 2):
         assert client_ip(_scope("6.6.6.6, 203.0.113.7, 10.1.1.1")) == "203.0.113.7"
+
+
+def test_version_comes_from_the_build_or_the_platform():
+    from app.health import _app_version
+
+    assert _app_version({"APP_VERSION": "4bfe20b", "RENDER_GIT_COMMIT": "abc123"}) == "4bfe20b"
+    assert _app_version({"APP_VERSION": "dev", "RENDER_GIT_COMMIT": "abc123"}) == "abc123"
+    assert _app_version({}) == "dev"
