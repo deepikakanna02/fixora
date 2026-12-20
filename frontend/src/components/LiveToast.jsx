@@ -3,7 +3,8 @@
  * Shows a sliding toast notification when a new failure analysis arrives via WebSocket.
  * Auto-dismisses after 5 seconds. Stacks up to 3 toasts.
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
+import { CATEGORY_COLORS as CATEGORY_COLOR, nextToastId } from '../lib/categories';
 
 // Category emoji map
 const CATEGORY_EMOJI = {
@@ -19,27 +20,18 @@ const CATEGORY_EMOJI = {
   UNKNOWN: '❓',
 };
 
-const CATEGORY_COLOR = {
-  BUILD_ERROR: '#ef4444',
-  TEST_FAILURE: '#f59e0b',
-  DEPENDENCY_ERROR: '#8b5cf6',
-  NETWORK_TIMEOUT: '#00d4ff',
-  OOM_KILL: '#f97316',
-  DOCKER_ERROR: '#06b6d4',
-  CONFIG_ERROR: '#10b981',
-  UNKNOWN: '#6b7280',
-};
 
 export function useToasts() {
   const [toasts, setToasts] = useState([]);
   
-  const addToast = (event) => {
-    const id = Date.now();
+  // useCallback: App passes addToast into a useCallback dependency list.
+  const addToast = useCallback((event) => {
+    const id = nextToastId();
     setToasts(prev => [...prev.slice(-2), { id, ...event }]); // max 3
     setTimeout(() => {
       setToasts(prev => prev.filter(t => t.id !== id));
     }, 5000);
-  };
+  }, []);
   
   const dismiss = (id) => setToasts(prev => prev.filter(t => t.id !== id));
   

@@ -3,7 +3,7 @@ from enum import Enum
 from typing import Optional, List
 from sqlalchemy import String, Text, Enum as SAEnum, DateTime
 from sqlalchemy.orm import Mapped, mapped_column
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from .db import Base
 
 
@@ -84,7 +84,9 @@ class AnalyzeRequest(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def require_log_source(cls, values):
-        if not values.get("log_url") and not values.get("log_content"):
+        # Non-object bodies (a JSON list, a string) used to hit .get() and
+        # return a 500; let Pydantic reject them with a normal 422 instead.
+        if isinstance(values, dict) and not values.get("log_url") and not values.get("log_content"):
             raise ValueError("Either log_url or log_content must be provided")
         return values
 
@@ -122,6 +124,14 @@ class FailureRecordResponse(BaseModel):
     error_message: Optional[str] = None
 
     model_config = {"from_attributes": True}
+
+    @field_validator("timestamp")
+    @classmethod
+    def assume_utc(cls, value: datetime) -> datetime:
+        # SQLite drops tzinfo, so timestamps came back naive and browsers
+        # read them as local time ("5 hours ago" for a fresh failure in IST).
+        # Values are always written in UTC, so attach UTC when it is missing.
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
 
 class FailureListResponse(BaseModel):

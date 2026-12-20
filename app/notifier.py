@@ -6,6 +6,17 @@ from app.models import FailureRecord, FailureAnalysis
 
 logger = logging.getLogger(__name__)
 
+
+def jenkins_job_path(job_name: str) -> str:
+    """'team/api/main' -> 'team/job/api/job/main' (Jenkins folder URLs)."""
+    return "/job/".join(part for part in job_name.split("/") if part)
+
+
+def _category_text(category) -> str:
+    # f"{enum}" on a (str, Enum) prints "FailureCategory.BUILD_ERROR" on
+    # Python 3.12+, so use the value explicitly.
+    return getattr(category, "value", category) or "UNKNOWN"
+
 class JenkinsAutoRetry:
     """
     Automatically triggers a Jenkins rebuild for safe-to-retry failure categories
@@ -51,8 +62,7 @@ class JenkinsAutoRetry:
         
         # Trigger rebuild: POST to Jenkins build endpoint
         # URL format: /job/{job_name}/build  (handles / in job names as /job/ separators)
-        job_path = "/job/".join(job_name.split("/"))
-        url = f"{self.jenkins_url}/job/{job_path}/build"
+        url = f"{self.jenkins_url}/job/{jenkins_job_path(job_name)}/build"
         
         try:
             async with httpx.AsyncClient(timeout=15) as client:
@@ -146,8 +156,8 @@ class JenkinsNotifier:
         if not self.enabled:
             return False
             
-        url = f"{self.base_url}/job/{job_name}/{build_number}/submitDescription"
-        description = (f"Category: {analysis.category}\n"
+        url = f"{self.base_url}/job/{jenkins_job_path(job_name)}/{build_number}/submitDescription"
+        description = (f"Category: {_category_text(analysis.category)}\n"
                        f"Root Cause: {analysis.root_cause}\n"
                        f"Suggested Fix: {analysis.suggested_fix}")
         
@@ -180,6 +190,6 @@ class Notifier:
             )
         
         results['auto_retry'] = await self.auto_retry.maybe_retry(
-            record.job_name, record.build_number, record.category, analysis.confidence
+            record.job_name, record.build_number, record.category or "UNKNOWN", analysis.confidence
         )
         return results

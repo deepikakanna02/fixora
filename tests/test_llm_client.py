@@ -1,140 +1,143 @@
-import pytest
-import pytest_asyncio
-from unittest.mock import AsyncMock, MagicMock, patch
-from app.llm_client import LLMClient
-from app.models import FailureAnalysis
-from anthropic import APITimeoutError
 import json
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import httpx
+import pytest
+from anthropic import APITimeoutError
+
+import app.llm_client as llm_module
+from app.llm_client import LLMAnalysisError, LLMClient, CLAUDE_FAST_MODEL, CLAUDE_STRONG_MODEL
+
+
+@pytest.fixture(autouse=True)
+def no_retry_wait(monkeypatch):
+    monkeypatch.setattr(llm_module, "LLM_RETRY_WAIT_MIN", 0)
+    monkeypatch.setattr(llm_module, "LLM_RETRY_WAIT_MAX", 0)
+
+
+def make_response(payload, stop_reason="end_turn", input_tokens=100, output_tokens=50):
+    resp = MagicMock()
+    block = MagicMock()
+    block.type = "text"
+    block.text = payload if isinstance(payload, str) else json.dumps(payload)
+    resp.content = [block]
+    resp.stop_reason = stop_reason
+    resp.usage = MagicMock(input_tokens=input_tokens, output_tokens=output_tokens)
+    return resp
+
+
+def timeout_error():
+    return APITimeoutError(request=httpx.Request("POST", "https://api.anthropic.com/v1/messages"))
+
 
 @pytest.fixture
-def mock_anthropic_response(mock_llm_response):
-    mock = MagicMock()
-    tool_use = MagicMock()
-    tool_use.type = "tool_use"
-    tool_use.input = mock_llm_response
-    mock.content = [tool_use]
-    mock.usage = MagicMock(input_tokens=100, output_tokens=50)
-    return mock
+def anthropic_mock():
+    """Patches AsyncAnthropic; returns (fast_create, strong_create) mocks."""
+    with patch("app.llm_client.AsyncAnthropic") as cls:
+        instance = MagicMock()
+        instance.messages.create = AsyncMock()
+        instance.beta.messages.create = AsyncMock()
+        cls.return_value = instance
+        yield instance.messages.create, instance.beta.messages.create
 
-@pytest.mark.asyncio
-@patch('app.llm_client.AsyncAnthropic')
-async def test_analyze_returns_failure_analysis(mock_anthropic, mock_anthropic_response):
-    mock_instance = AsyncMock()
-    mock_anthropic.return_value = mock_instance
-    mock_instance.messages.create.return_value = mock_anthropic_response
-    
-    client = LLMClient()
-    result = await client.analyze("some log")
-    
-    assert isinstance(result, FailureAnalysis)
-    assert result.category == "BUILD_ERROR"
-    assert "MissingDependency" in result.root_cause
 
-@pytest.mark.asyncio
-@patch('app.llm_client.AsyncAnthropic')
-async def test_tiered_routing_uses_fast_model_when_confident(mock_anthropic, mock_llm_response):
-    mock_instance = AsyncMock()
-    mock_anthropic.return_value = mock_instance
-    
-    fast_response = MagicMock()
-    fast_tool = MagicMock()
-    fast_tool.type = "tool_use"
-    fast_tool.input = {**mock_llm_response, "confidence": 0.9}
-    fast_response.content = [fast_tool]
-    fast_response.usage = MagicMock(input_tokens=100, output_tokens=50)
-    
-    mock_instance.messages.create.return_value = fast_response
-    
-    client = LLMClient()
-    result = await client.analyze("some log")
-    
-    assert result.confidence == 0.9
-    assert mock_instance.messages.create.call_count == 1
+async def test_analyze_returns_tuple(anthropic_mock, mock_llm_response):
+    fast, _ = anthropic_mock
+    fast.return_value = make_response(mock_llm_response)
 
-@pytest.mark.asyncio
-@patch('app.llm_client.AsyncAnthropic')
-async def test_tiered_routing_uses_strong_model_when_low_confidence(mock_anthropic, mock_llm_response):
-    mock_instance = AsyncMock()
-    mock_anthropic.return_value = mock_instance
-    
-    fast_response = MagicMock()
-    fast_tool = MagicMock()
-    fast_tool.type = "tool_use"
-    fast_tool.input = {**mock_llm_response, "confidence": 0.5}
-    fast_response.content = [fast_tool]
-    fast_response.usage = MagicMock(input_tokens=100, output_tokens=50)
-    
-    strong_response = MagicMock()
-    strong_tool = MagicMock()
-    strong_tool.type = "tool_use"
-    strong_tool.input = {**mock_llm_response, "confidence": 0.95}
-    strong_response.content = [strong_tool]
-    strong_response.usage = MagicMock(input_tokens=100, output_tokens=50)
-    
-    mock_instance.messages.create.side_effect = [fast_response, strong_response]
-    
-    client = LLMClient()
-    result = await client.analyze("some log")
-    
-    assert result.confidence == 0.95
-    assert mock_instance.messages.create.call_count == 2
+    analysis, model, p, c, cost = await LLMClient().analyze("some log")
 
-@pytest.mark.asyncio
-@patch('app.llm_client.AsyncAnthropic')
-async def test_retry_on_timeout(mock_anthropic, mock_anthropic_response):
-    mock_instance = AsyncMock()
-    mock_anthropic.return_value = mock_instance
-    
-    request_mock = MagicMock()
-    mock_instance.messages.create.side_effect = [
-        APITimeoutError(request=request_mock), 
-        APITimeoutError(request=request_mock), 
-        mock_anthropic_response
-    ]
-    
-    client = LLMClient()
-    result = await client.analyze("some log")
-    
-    assert result.category == "BUILD_ERROR"
-    assert mock_instance.messages.create.call_count == 3
-
-@pytest.mark.asyncio
-@patch('app.llm_client.AsyncAnthropic')
-async def test_fallback_on_all_retries_fail(mock_anthropic):
-    mock_instance = AsyncMock()
-    mock_anthropic.return_value = mock_instance
-    
-    request_mock = MagicMock()
-    mock_instance.messages.create.side_effect = APITimeoutError(request=request_mock)
-    
-    client = LLMClient()
-    result = await client.analyze("some log")
-    
-    assert result.category == "UNKNOWN"
-    assert result.confidence == 0.0
-    assert "Timeout" in result.root_cause
-
-def test_cost_calculation():
-    client = LLMClient()
-    cost = client.calculate_cost(model="claude-3-haiku-20240307", input_tokens=1000, output_tokens=500)
+    assert analysis.category.value == "BUILD_ERROR"
+    assert "UserRepository" in analysis.root_cause
+    assert model == CLAUDE_FAST_MODEL
+    assert (p, c) == (100, 50)
     assert cost > 0
 
-@pytest.mark.asyncio
-@patch('app.llm_client.AsyncAnthropic')
-async def test_pydantic_validation_rejects_invalid_category(mock_anthropic, mock_llm_response):
-    mock_instance = AsyncMock()
-    mock_anthropic.return_value = mock_instance
-    
-    bad_response = MagicMock()
-    bad_tool = MagicMock()
-    bad_tool.type = "tool_use"
-    bad_tool.input = {**mock_llm_response, "category": "INVALID_CAT"}
-    bad_response.content = [bad_tool]
-    bad_response.usage = MagicMock(input_tokens=100, output_tokens=50)
-    
-    mock_instance.messages.create.return_value = bad_response
-    
-    client = LLMClient()
-    result = await client.analyze("some log")
-    
-    assert result.category == "UNKNOWN"
+
+async def test_request_uses_structured_output_not_forced_tool(anthropic_mock, mock_llm_response):
+    # Forced tool_choice returns a 400 on the current Sonnet/Opus models.
+    fast, _ = anthropic_mock
+    fast.return_value = make_response(mock_llm_response)
+    await LLMClient().analyze("some log")
+    kwargs = fast.call_args.kwargs
+    assert "tool_choice" not in kwargs
+    assert kwargs["output_config"]["format"]["type"] == "json_schema"
+
+
+async def test_fast_model_only_when_confident(anthropic_mock, mock_llm_response):
+    fast, strong = anthropic_mock
+    fast.return_value = make_response({**mock_llm_response, "confidence": 0.9})
+    analysis, model, *_ = await LLMClient().analyze("some log")
+    assert analysis.confidence == 0.9
+    assert fast.call_count == 1 and strong.call_count == 0
+
+
+async def test_escalates_to_strong_model_when_low_confidence(anthropic_mock, mock_llm_response):
+    fast, strong = anthropic_mock
+    fast.return_value = make_response({**mock_llm_response, "confidence": 0.5})
+    strong.return_value = make_response({**mock_llm_response, "confidence": 0.95}, input_tokens=200, output_tokens=80)
+
+    analysis, model, p, c, cost = await LLMClient().analyze("some log")
+
+    assert analysis.confidence == 0.95
+    assert model == CLAUDE_STRONG_MODEL
+    assert (p, c) == (300, 130)
+    expected = (LLMClient.calculate_cost(CLAUDE_FAST_MODEL, 100, 50)
+                + LLMClient.calculate_cost(CLAUDE_STRONG_MODEL, 200, 80))
+    assert cost == pytest.approx(expected)
+
+
+async def test_strong_model_failure_keeps_fast_result(anthropic_mock, mock_llm_response):
+    # Regression: a strong-model error used to throw away the fast answer.
+    fast, strong = anthropic_mock
+    fast.return_value = make_response({**mock_llm_response, "confidence": 0.5})
+    strong.side_effect = timeout_error()
+
+    analysis, model, *_ = await LLMClient().analyze("some log")
+
+    assert model == CLAUDE_FAST_MODEL
+    assert analysis.confidence == 0.5
+
+
+async def test_retry_on_timeout(anthropic_mock, mock_llm_response):
+    fast, _ = anthropic_mock
+    fast.side_effect = [timeout_error(), timeout_error(), make_response(mock_llm_response)]
+    analysis, *_ = await LLMClient().analyze("some log")
+    assert analysis.category.value == "BUILD_ERROR"
+    assert fast.call_count == 3
+
+
+async def test_all_retries_fail_raises(anthropic_mock):
+    # Regression: failures were stored as a fake "UNKNOWN, confidence 0"
+    # diagnosis, which polluted stats. Now the caller gets an error.
+    fast, _ = anthropic_mock
+    fast.side_effect = timeout_error()
+    with pytest.raises(LLMAnalysisError, match="APITimeoutError"):
+        await LLMClient().analyze("some log")
+
+
+async def test_invalid_category_raises(anthropic_mock, mock_llm_response):
+    fast, _ = anthropic_mock
+    fast.return_value = make_response({**mock_llm_response, "category": "INVALID_CAT"})
+    with pytest.raises(LLMAnalysisError, match="invalid analysis"):
+        await LLMClient().analyze("some log")
+
+
+async def test_refusal_raises(anthropic_mock, mock_llm_response):
+    fast, _ = anthropic_mock
+    fast.return_value = make_response("", stop_reason="refusal")
+    with pytest.raises(LLMAnalysisError, match="declined"):
+        await LLMClient().analyze("some log")
+
+
+async def test_confidence_is_clamped(anthropic_mock, mock_llm_response):
+    fast, _ = anthropic_mock
+    fast.return_value = make_response({**mock_llm_response, "confidence": 1.7})
+    analysis, *_ = await LLMClient().analyze("some log")
+    assert analysis.confidence == 1.0
+
+
+def test_cost_calculation():
+    # Haiku 5.5: $0.10 / $0.50 per 1M tokens.
+    assert LLMClient.calculate_cost("claude-haiku-5-5", 1_000_000, 1_000_000) == pytest.approx(0.60)
+    assert LLMClient.calculate_cost("unknown-model", 1000, 500) == 0.0

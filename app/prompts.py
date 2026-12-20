@@ -1,14 +1,16 @@
 """
 prompts.py
 ----------
-LangChain prompt template for CI/CD failure log analysis.
+Prompt construction for CI/CD failure log analysis.
 
-The prompt uses few-shot examples (human log → assistant JSON) and asks Claude
-to reason internally but output ONLY the final structured JSON.
+The prompt uses few-shot examples (user log -> assistant JSON). The response
+shape itself is enforced by structured outputs in llm_client.py.
 `build_prompt()` is the public API used by llm_client.py.
-"""
 
-from langchain_core.prompts import ChatPromptTemplate
+Messages are built as plain dicts on purpose. The original version used a
+LangChain ChatPromptTemplate, which treats every `{...}` in the few-shot JSON
+as a template variable, so every real analysis crashed with KeyError: '"category"'.
+"""
 
 # ---------------------------------------------------------------------------
 # System prompt
@@ -86,34 +88,6 @@ torchvision 0.16.0 requires torch==2.1.0, but you have torch 2.0.1 which is inco
 ]
 
 # ---------------------------------------------------------------------------
-# Build the ChatPromptTemplate
-# ---------------------------------------------------------------------------
-
-def _build_template() -> ChatPromptTemplate:
-    """Construct the few-shot ChatPromptTemplate once at import time."""
-    messages: list = [("system", SYSTEM_PROMPT)]
-
-    for human_log, assistant_json in _FEW_SHOT:
-        messages.append(("human", human_log))
-        messages.append(("assistant", assistant_json))
-
-    # Final human turn – placeholders filled by build_prompt()
-    messages.append((
-        "human",
-        "{similar_failures_context}"
-        "\n\nAnalyze the following CI/CD failure log. "
-        "Job: {job_name}\n\nLog:\n{log}\n\n"
-        "Respond with ONLY a JSON object (no markdown, no extra text):",
-    ))
-
-    return ChatPromptTemplate.from_messages(messages)
-
-
-# Module-level template (created once)
-failure_analysis_prompt = _build_template()
-
-
-# ---------------------------------------------------------------------------
 # Public helper used by llm_client.py
 # ---------------------------------------------------------------------------
 
@@ -123,28 +97,22 @@ def build_prompt(
     job_name: str = "",
 ) -> tuple[str, list[dict]]:
     """
-    Returns (system_prompt_str, messages_list) ready for the Anthropic client.
+    Returns (system_prompt, messages) ready for the Anthropic Messages API.
 
-    The Anthropic Messages API takes `system` as a separate top-level param and
-    `messages` as a list of {"role": ..., "content": ...} dicts, so we extract
-    those from the LangChain template output here.
+    Values are inserted by concatenation, never by str.format, so braces in
+    logs (JSON payloads, shell `${VAR}`, Go templates) are passed through as-is.
     """
-    formatted = failure_analysis_prompt.format_messages(
-        log=log_snippet,
-        similar_failures_context=similar_failures_context or "",
-        job_name=job_name or "unknown",
+    messages: list[dict] = []
+    for example_log, example_json in _FEW_SHOT:
+        messages.append({"role": "user", "content": example_log})
+        messages.append({"role": "assistant", "content": example_json})
+
+    final_turn = ""
+    if similar_failures_context:
+        final_turn += similar_failures_context.strip() + "\n\n"
+    final_turn += (
+        "Analyze the following CI/CD failure log. "
+        "Job: " + (job_name or "unknown") + "\n\nLog:\n" + log_snippet
     )
-
-    system_content = ""
-    anthropic_messages: list[dict] = []
-
-    for msg in formatted:
-        role = msg.type  # "system", "human", "ai"
-        if role == "system":
-            system_content = msg.content
-        elif role == "human":
-            anthropic_messages.append({"role": "user", "content": msg.content})
-        elif role == "ai":
-            anthropic_messages.append({"role": "assistant", "content": msg.content})
-
-    return system_content, anthropic_messages
+    messages.append({"role": "user", "content": final_turn})
+    return SYSTEM_PROMPT, messages

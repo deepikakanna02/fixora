@@ -1,0 +1,157 @@
+"""
+pipeline.py
+-----------
+The one analysis pipeline, shared by the inline (FastAPI BackgroundTask) path
+and the Celery worker. Before this module existed the two paths were separate
+copies that had drifted: the Celery copy skipped deduplication and log hashes.
+
+Flow:
+  1. Fetch the log from log_url if no content was sent
+  2. Clean / extract / truncate it (LogProcessor)
+  3. Reuse a recent identical analysis if one exists (dedup)
+  4. Retrieve similar past failures (ChromaDB, optional)
+  5. Call Claude (tiered)
+  6. Persist, broadcast over WebSocket, index for RAG, notify
+On any error the record is marked `failed` with the error message.
+"""
+import json
+import logging
+from datetime import datetime, timezone
+from typing import Optional
+
+import httpx
+
+from app.db import async_session_maker
+from app.deduplicator import compute_log_hash, copy_cached_analysis, find_cached_result
+from app.llm_client import LLMClient
+from app.log_processor import LogProcessor
+from app.models import FailureRecord, Status
+from app.notifier import Notifier
+from app.retrieval import get_retrieval_client
+from app.ws_manager import manager
+
+logger = logging.getLogger(__name__)
+
+
+async def _broadcast(message: dict) -> None:
+    try:
+        await manager.broadcast(message)
+    except Exception:  # a dead socket must never fail the analysis
+        logger.debug("WebSocket broadcast failed", exc_info=True)
+
+
+async def _mark_failed(record_id: int, error: str) -> None:
+    try:
+        async with async_session_maker() as session:
+            record = await session.get(FailureRecord, record_id)
+            if record:
+                record.status = Status.FAILED.value
+                record.error_message = error[:2000]
+                await session.commit()
+    except Exception:
+        logger.exception("Could not mark record %s as failed", record_id)
+
+
+async def run_analysis(
+    record_id: int,
+    log_content: str,
+    job_name: str,
+    build_number: int,
+    log_url: Optional[str] = None,
+    raise_on_error: bool = False,
+) -> None:
+    try:
+        if not log_content and log_url:
+            async with httpx.AsyncClient(timeout=30) as http:
+                resp = await http.get(log_url)
+                resp.raise_for_status()
+                log_content = resp.text
+
+        cleaned = LogProcessor.process(log_content or "")
+        log_hash = compute_log_hash(cleaned)
+
+        # Dedup: identical cleaned log analysed recently -> copy, no LLM call.
+        async with async_session_maker() as session:
+            record = await session.get(FailureRecord, record_id)
+            if record is None:
+                logger.error("Record %s not found, skipping analysis", record_id)
+                return
+            record.log_hash = log_hash
+            record.status = Status.PROCESSING.value
+            cached = await find_cached_result(session, log_hash)
+            if cached and cached.id != record_id:
+                await copy_cached_analysis(session, record, cached)
+                await _broadcast({
+                    "type": "analysis_complete",
+                    "record_id": record_id,
+                    "job_name": job_name,
+                    "build_number": build_number,
+                    "category": cached.category,
+                    "confidence": cached.confidence,
+                    "is_duplicate": True,
+                    "duplicate_of_id": cached.id,
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                })
+                return
+            await session.commit()
+
+        retrieval = get_retrieval_client()
+        context, similar_json = "", None
+        if retrieval:
+            similar = retrieval.retrieve_similar(cleaned, k=3)
+            context = retrieval.format_context(similar)
+            if similar:
+                similar_json = json.dumps(similar)
+
+        llm = LLMClient()
+        analysis, model_used, p_tokens, c_tokens, cost = await llm.analyze(
+            log_snippet=cleaned, similar_failures_context=context, job_name=job_name,
+        )
+
+        async with async_session_maker() as session:
+            record = await session.get(FailureRecord, record_id)
+            if record is None:
+                return
+            record.status = Status.COMPLETED.value
+            record.category = analysis.category.value
+            record.root_cause = analysis.root_cause
+            record.suggested_fix = analysis.suggested_fix
+            record.confidence = analysis.confidence
+            record.chain_of_thought = analysis.chain_of_thought
+            record.model_used = model_used
+            record.prompt_tokens = p_tokens
+            record.completion_tokens = c_tokens
+            record.estimated_cost_usd = cost
+            record.cleaned_log_snippet = cleaned[:2000]
+            record.similar_failures = similar_json
+            record.error_message = None
+            await session.commit()
+            await session.refresh(record)
+
+        await _broadcast({
+            "type": "analysis_complete",
+            "record_id": record_id,
+            "job_name": job_name,
+            "build_number": build_number,
+            "category": analysis.category.value,
+            "confidence": analysis.confidence,
+            "root_cause": analysis.root_cause,
+            "suggested_fix": analysis.suggested_fix,
+            "model_used": model_used,
+            "estimated_cost_usd": cost,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        })
+
+        if retrieval and analysis.category.value != "UNKNOWN":
+            retrieval.index_failure(record_id, cleaned, analysis.category.value,
+                                    analysis.root_cause, job_name)
+
+        await Notifier().notify(record, analysis)
+        logger.info("Analysis completed for record %s (model=%s, cost=$%.5f)",
+                    record_id, model_used, cost)
+
+    except Exception as exc:
+        logger.exception("Analysis failed for record %s", record_id)
+        await _mark_failed(record_id, f"{type(exc).__name__}: {exc}")
+        if raise_on_error:
+            raise

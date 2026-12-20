@@ -1,0 +1,4 @@
++ curl -sfL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o chrome.deb
+curl: (28) Failed to connect to dl.google.com port 443 after 130023 ms: Connection timed out
+Failed to download chrome
+Exit code: 28

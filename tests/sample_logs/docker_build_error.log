@@ -1,0 +1,16 @@
+Step 1/10 : FROM python:3.9-slim
+ ---> 123456789abc
+Step 2/10 : WORKDIR /app
+ ---> Using cache
+ ---> 23456789abcd
+Step 3/10 : COPY requirements.txt .
+ ---> Using cache
+ ---> 3456789abcde
+Step 4/10 : RUN pip install -r requirements.txt
+ ---> Using cache
+ ---> 456789abcdef
+Step 5/10 : COPY src/ .
+ ---> Using cache
+ ---> 56789abcdef0
+Step 6/10 : COPY config/default.yaml /etc/config/
+COPY failed: file not found in build context or excluded by .dockerignore: stat config/default.yaml: file does not exist

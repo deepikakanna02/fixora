@@ -1,74 +1,89 @@
+"""
+log_processor.py
+----------------
+Turns a raw CI console log into a compact snippet for the LLM:
+strip ANSI codes, timestamps and Jenkins noise, keep the error regions,
+and cap the size. All methods are static (the processor holds no state),
+so both `LogProcessor.process(log)` and `LogProcessor().process(log)` work.
+"""
 import re
 
+CHARS_PER_TOKEN = 4  # rough estimate used for budgeting
+TRUNCATION_MARKER = "\n...[TRUNCATED]...\n"
+
+
 class LogProcessor:
-    # Patterns to strip
     TIMESTAMP_PATTERNS = [
-        re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z\s*', re.MULTILINE), # ISO
-        re.compile(r'^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\]\s*', re.MULTILINE), # Jenkins
-        re.compile(r'^\d{10}\s+', re.MULTILINE) # Unix
+        # ISO 8601, with or without fractional seconds (GitHub Actions, Docker)
+        re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s*", re.MULTILINE),
+        re.compile(r"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\]\s*", re.MULTILINE),  # Jenkins
+        re.compile(r"^\d{10}\s+", re.MULTILINE),  # Unix epoch
     ]
-    ANSI_ESCAPE = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+    ANSI_ESCAPE = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
     CONSOLE_NOISE = [
-        re.compile(r'^Started by.*$', re.MULTILINE),
-        re.compile(r'^Building in workspace.*$', re.MULTILINE),
-        re.compile(r'^\[Pipeline\].*$', re.MULTILINE)
+        re.compile(r"^Started by.*$", re.MULTILINE),
+        re.compile(r"^Building in workspace.*$", re.MULTILINE),
+        re.compile(r"^\[Pipeline\].*$", re.MULTILINE),
     ]
-    
-    def clean(self, raw_log: str) -> str:
-        text = self.ANSI_ESCAPE.sub('', raw_log)
-        for pattern in self.TIMESTAMP_PATTERNS:
-            text = pattern.sub('', text)
-        for pattern in self.CONSOLE_NOISE:
-            text = pattern.sub('', text)
-        # Collapse multiple blank lines
-        text = re.sub(r'\n{3,}', '\n\n', text)
+    KEYWORDS = [
+        "error", "fatal", "exception", "failed", "failure", "oomkilled",
+        "cannot", "no such file", "connection refused", "timeout", "timed out",
+        "exit code", "killed",
+    ]
+
+    @staticmethod
+    def clean(raw_log: str) -> str:
+        text = LogProcessor.ANSI_ESCAPE.sub("", raw_log or "")
+        for pattern in LogProcessor.TIMESTAMP_PATTERNS:
+            text = pattern.sub("", text)
+        for pattern in LogProcessor.CONSOLE_NOISE:
+            text = pattern.sub("", text)
+        text = re.sub(r"\n{3,}", "\n\n", text)
         return text.strip()
-    
-    def extract_key_lines(self, log: str) -> str:
-        keywords = ['ERROR', 'FATAL', 'Exception', 'FAILED', 'error:', 'failed:', 'OOMKilled', 'Cannot', 'No such file', 'Connection refused', 'timeout']
-        lines = log.split('\n')
-        extracted = []
+
+    @staticmethod
+    def extract_key_lines(log: str, context_lines: int = 2) -> str:
+        """
+        Return every line that matches a failure keyword plus `context_lines`
+        of context on each side. Overlapping windows are merged and separate
+        regions are joined with '---', so a line that repeats in two places
+        is kept in both (the old set-based dedup dropped the second one).
+        """
+        lines = log.split("\n")
+        keep = set()
         for i, line in enumerate(lines):
-            if any(k.lower() in line.lower() for k in keywords):
-                start = max(0, i - 2)
-                end = min(len(lines), i + 3)
-                extracted.extend(lines[start:end])
-                extracted.append("---")
-        
-        # Remove duplicates while preserving order
-        seen = set()
-        result = []
-        for item in extracted:
-            if item not in seen or item == "---":
-                seen.add(item)
-                result.append(item)
-        return '\n'.join(result)
-    
-    def truncate_to_tokens(self, text: str, max_tokens: int = 4000) -> str:
-        # Rough token count: len(text) // 4
-        estimated_tokens = len(text) // 4
-        if estimated_tokens <= max_tokens:
+            lower = line.lower()
+            if any(k in lower for k in LogProcessor.KEYWORDS):
+                keep.update(range(max(0, i - context_lines), min(len(lines), i + context_lines + 1)))
+
+        out, prev = [], None
+        for i in sorted(keep):
+            if prev is not None and i != prev + 1:
+                out.append("---")
+            out.append(lines[i])
+            prev = i
+        return "\n".join(out)
+
+    @staticmethod
+    def truncate(text: str, max_chars: int) -> str:
+        """Cap text at max_chars, keeping 20% head and 80% tail (the tail is
+        where build tools print the final error). Never exceeds max_chars."""
+        if len(text) <= max_chars:
             return text
-        
-        # If over limit: keep first 20% + last 80% (tail is more useful)
-        max_chars = max_tokens * 4
-        head_chars = int(max_chars * 0.2)
-        tail_chars = int(max_chars * 0.8)
-        
-        return (
-            text[:head_chars] + 
-            "\n\n...[TRUNCATED FOR LENGTH]...\n\n" + 
-            text[-tail_chars:]
-        )
-    
-    def process(self, raw_log: str, max_tokens: int = 4000) -> str:
-        cleaned = self.clean(raw_log)
-        key_lines = self.extract_key_lines(cleaned)
-        
-        # If key_lines are sufficient (more than just a few lines), use them
-        if len(key_lines.split('\n')) > 10:
-            final_text = key_lines
-        else:
-            final_text = cleaned
-            
-        return self.truncate_to_tokens(final_text, max_tokens)
+        budget = max_chars - len(TRUNCATION_MARKER)
+        if budget <= 0:
+            return text[-max_chars:]
+        head = int(budget * 0.2)
+        tail = budget - head
+        return text[:head] + TRUNCATION_MARKER + (text[-tail:] if tail else "")
+
+    @staticmethod
+    def process(raw_log: str, max_tokens: int = 4000) -> str:
+        max_chars = max_tokens * CHARS_PER_TOKEN
+        cleaned = LogProcessor.clean(raw_log)
+        if len(cleaned) <= max_chars:
+            # Whole log fits: send it all, context beats keyword guessing.
+            return cleaned
+        key_lines = LogProcessor.extract_key_lines(cleaned)
+        # Long log: send the error regions (or the cleaned log if no keyword matched).
+        return LogProcessor.truncate(key_lines or cleaned, max_chars)

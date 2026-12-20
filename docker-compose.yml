@@ -32,7 +32,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: celery -A app.celery_app worker --loglevel=info --concurrency=2
+    command: celery -A app.celery_app worker -Q analysis --loglevel=info --concurrency=2
     depends_on:
       api:
         condition: service_started

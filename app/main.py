@@ -20,7 +20,7 @@ import os
 from fastapi import FastAPI, Depends, HTTPException, BackgroundTasks, Query
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, desc
+from sqlalchemy import select, func, desc, text
 
 from app.db import init_db, get_db, async_session_maker
 from app.ws_manager import manager
@@ -47,10 +47,6 @@ except Exception:
     _CELERY_AVAILABLE = False
 
 
-# ---------------------------------------------------------------------------
-# Inline analysis fallback (runs in FastAPI BackgroundTask when Celery absent)
-# ---------------------------------------------------------------------------
-
 async def _run_analysis_inline(
     record_id: int,
     log_content: str,
@@ -58,145 +54,9 @@ async def _run_analysis_inline(
     build_number: int,
     log_url: Optional[str],
 ) -> None:
-    """Full analysis pipeline executed in-process (no Celery required)."""
-    try:
-        import httpx
-        from app.log_processor import LogProcessor
-        from app.llm_client import LLMClient
-        from app.retrieval import get_retrieval_client
-        from app.notifier import Notifier
-
-        logger.info("Running inline analysis for record %s", record_id)
-
-        # 1. Fetch log from URL if only a URL was provided
-        if not log_content and log_url:
-            async with httpx.AsyncClient(timeout=30) as http:
-                resp = await http.get(log_url)
-                resp.raise_for_status()
-                log_content = resp.text
-
-        log_content = log_content or ""
-
-        # 2. Pre-process log
-        processor = LogProcessor()
-        cleaned = processor.process(log_content)
-
-        # Deduplication check
-        from app.deduplicator import compute_log_hash, find_cached_result, copy_cached_analysis
-        log_hash = compute_log_hash(cleaned)
-        
-        async with async_session_maker() as session:
-            cached = await find_cached_result(session, log_hash)
-            if cached:
-                logger.info("Duplicate log detected for record %s (matches record %s)", record_id, cached.id)
-                record = await session.get(FailureRecord, record_id)
-                if record:
-                    record.log_hash = log_hash
-                    result = await copy_cached_analysis(session, record, cached)
-                    # Broadcast WebSocket event
-                    try:
-                        from app.ws_manager import manager
-                        await manager.broadcast({
-                            "type": "analysis_complete",
-                            "record_id": record_id,
-                            "job_name": job_name,
-                            "build_number": build_number,
-                            "category": cached.category,
-                            "confidence": cached.confidence,
-                            "is_duplicate": True,
-                            "duplicate_of_id": cached.id,
-                            "timestamp": datetime.now(timezone.utc).isoformat()
-                        })
-                    except Exception:
-                        pass
-                return
-        
-        # Store hash on the record before LLM call
-        async with async_session_maker() as session:
-            record = await session.get(FailureRecord, record_id)
-            if record:
-                record.log_hash = log_hash
-                await session.commit()
-
-        # 3. RAG – retrieve similar past failures
-        retrieval = get_retrieval_client()
-        context = ""
-        similar_json = None
-        if retrieval:
-            similar = retrieval.retrieve_similar(cleaned)
-            context = retrieval.format_context(similar)
-            if similar:
-                import json
-                similar_json = json.dumps(similar)
-
-        # 4. LLM analysis
-        llm = LLMClient()
-        analysis, model_used, p_tokens, c_tokens, cost = await llm.analyze(
-            log_snippet=cleaned,
-            similar_failures_context=context,
-            job_name=job_name,
-        )
-
-        # 5. Persist results
-        async with async_session_maker() as session:
-            record = await session.get(FailureRecord, record_id)
-            if record:
-                record.status = Status.COMPLETED.value
-                record.category = analysis.category.value
-                record.root_cause = analysis.root_cause
-                record.suggested_fix = analysis.suggested_fix
-                record.confidence = analysis.confidence
-                record.chain_of_thought = analysis.chain_of_thought
-                record.model_used = model_used
-                record.prompt_tokens = p_tokens
-                record.completion_tokens = c_tokens
-                record.estimated_cost_usd = cost
-                record.cleaned_log_snippet = cleaned[:2000]
-                record.similar_failures = similar_json
-                await session.commit()
-
-        # Broadcast to WebSocket clients
-        from app.ws_manager import manager
-        await manager.broadcast({
-            "type": "analysis_complete",
-            "record_id": record_id,
-            "job_name": job_name,
-            "build_number": build_number,
-            "category": analysis.category.value,
-            "confidence": analysis.confidence,
-            "root_cause": analysis.root_cause,
-            "suggested_fix": analysis.suggested_fix,
-            "model_used": model_used,
-            "estimated_cost_usd": cost,
-            "timestamp": datetime.now(timezone.utc).isoformat()
-        })
-
-        # 6. Index in ChromaDB for future RAG queries
-        if retrieval:
-            retrieval.index_failure(record_id, cleaned, analysis.category.value,
-                                    analysis.root_cause, job_name)
-
-        # 7. Send notifications (Slack / Jenkins comment)
-        notifier = Notifier()
-        async with async_session_maker() as session:
-            record = await session.get(FailureRecord, record_id)
-            if record:
-                await notifier.notify(record, analysis)
-
-        logger.info("Inline analysis completed for record %s (model=%s, cost=$%.5f)",
-                    record_id, model_used, cost)
-
-    except Exception as exc:
-        logger.exception("Inline analysis failed for record %s: %s", record_id, exc)
-        try:
-            async with async_session_maker() as session:
-                record = await session.get(FailureRecord, record_id)
-                if record:
-                    record.status = Status.FAILED.value
-                    record.error_message = str(exc)
-                    await session.commit()
-        except Exception:
-            pass
+    """Inline path (no Celery): same pipeline the worker runs."""
+    from app.pipeline import run_analysis
+    await run_analysis(record_id, log_content, job_name, build_number, log_url)
 
 
 # ---------------------------------------------------------------------------
@@ -205,10 +65,10 @@ async def _run_analysis_inline(
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("🚀 LLM DevOps Assistant starting up…")
+    logger.info("fixora API starting up")
     await init_db()
     yield
-    logger.info("👋 LLM DevOps Assistant shutting down.")
+    logger.info("fixora API shutting down")
 
 
 app = FastAPI(
@@ -220,11 +80,15 @@ app = FastAPI(
     redoc_url="/redoc",
 )
 
+# allow_origins="*" together with allow_credentials=True makes Starlette echo
+# any Origin back with credentials allowed. The API uses no cookies, so
+# credentials are off and origins come from config.
+CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
+    allow_origins=CORS_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
 
@@ -245,16 +109,18 @@ async def health_check(db: AsyncSession = Depends(get_db)):
     }
 
     try:
-        await db.execute(select(func.now() if not os.getenv("DATABASE_URL", "").startswith("postgresql") else func.now()))
+        await db.execute(text("SELECT 1"))
     except Exception as exc:
         result["db"] = f"error: {exc}"
         result["status"] = "degraded"
 
     if CELERY_ENABLED:
         try:
+            import asyncio
             import redis as _redis
             r = _redis.Redis.from_url(REDIS_URL, socket_connect_timeout=2)
-            r.ping()
+            # redis-py's client is blocking; keep it off the event loop.
+            await asyncio.to_thread(r.ping)
             result["redis"] = "ok"
         except Exception:
             result["redis"] = "error"
@@ -289,13 +155,21 @@ async def analyze_failure(
 
     log_content = request.log_content or ""
 
+    queued = False
     if CELERY_ENABLED and _CELERY_AVAILABLE:
-        analyze_failure_task.delay(
-            record.id, log_content, request.job_name,
-            request.build_number, request.log_url,
-        )
-        logger.info("Enqueued Celery task for record %s", record.id)
-    else:
+        try:
+            analyze_failure_task.apply_async(
+                args=(record.id, log_content, request.job_name,
+                      request.build_number, request.log_url),
+                retry=False,  # fail fast to the inline fallback below
+            )
+            queued = True
+            logger.info("Enqueued Celery task for record %s", record.id)
+        except Exception as exc:
+            # Broker down: previously this raised a 500 and left the record
+            # stuck in "pending" forever. Fall back to running inline.
+            logger.warning("Celery enqueue failed (%s); running inline", exc)
+    if not queued:
         background_tasks.add_task(
             _run_analysis_inline,
             record.id, log_content, request.job_name,
@@ -464,4 +338,7 @@ async def websocket_endpoint(websocket: WebSocket):
             if data == "ping":
                 await manager.send_personal(websocket, {"type": "pong"})
     except WebSocketDisconnect:
+        pass
+    finally:
+        # Also runs on unexpected errors, so dead sockets never pile up.
         manager.disconnect(websocket)

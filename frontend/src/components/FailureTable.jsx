@@ -1,5 +1,5 @@
 import React from 'react';
-import { formatDistanceToNow } from 'date-fns';
+import { timeAgo } from '../lib/categories';
 import ConfidenceBadge from './ConfidenceBadge';
 
 const getCategoryBadgeClass = (category) => {
@@ -50,13 +50,13 @@ const FailureTable = ({ failures, onRowClick }) => {
                 </td>
                 <td style={{ padding: '1rem 1.5rem', color: 'var(--text-secondary)' }}>#{f.build_number}</td>
                 <td style={{ padding: '1rem 1.5rem', color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-                  {formatDistanceToNow(new Date(f.timestamp), { addSuffix: true })}
+                  {timeAgo(f.timestamp)}
                 </td>
                 <td style={{ padding: '1rem 1.5rem' }}>
                   <span className={getCategoryBadgeClass(f.category)}>{f.category}</span>
                 </td>
                 <td style={{ padding: '1rem 1.5rem' }}>
-                  <ConfidenceBadge score={f.confidence ?? f.confidence_score ?? 0} />
+                  <ConfidenceBadge score={f.confidence ?? 0} />
                 </td>
                 <td style={{ padding: '1rem 1.5rem' }}>
                   <button className="btn-icon" onClick={(e) => { e.stopPropagation(); onRowClick(f); }}>
