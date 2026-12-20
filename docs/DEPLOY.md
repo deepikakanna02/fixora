@@ -56,6 +56,15 @@ docker compose up --build
 
 With `VITE_DEMO=true`, the public dashboard opens on seeded demo data, which suits a link on a CV. "Try the live API" in the header switches to the Render API. The first request may take about a minute while the API wakes up.
 
+**This project's deployment**
+
+| Part | URL | Notes |
+|---|---|---|
+| Dashboard | https://fixora-topaz-five.vercel.app | Vercel project `fixora`, built from `main`, `VITE_DEMO=true` |
+| API | https://fixora-api-2b4k.onrender.com | Render service `fixora-api`, free plan, auto-deploys from `main`; `CORS_ORIGINS` is the dashboard URL |
+
+A cold start took 37 s when measured. The API reports its commit in `GET /health` as `version`; Render's `RENDER_GIT_COMMIT` is used when no `APP_VERSION` was baked into the image.
+
 ## Production checklist (beyond this project's free setup)
 
 - **Database:** managed Postgres (`DATABASE_URL`, `SQLITE_FALLBACK=false`).

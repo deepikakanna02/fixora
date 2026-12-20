@@ -34,7 +34,17 @@ router = APIRouter(tags=["ops"])
 CHECK_TIMEOUT_SECONDS = float(os.getenv("HEALTH_CHECK_TIMEOUT_SECONDS", "2"))
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 VECTOR_STORE_ENABLED = os.getenv("CHROMA_ENABLED", "true").lower() == "true"
-APP_VERSION = os.getenv("APP_VERSION", "dev")
+# Baked in at build time (CI passes the commit); platforms that build the image
+# themselves expose the commit at run time instead (Render: RENDER_GIT_COMMIT).
+def _app_version(env=os.environ) -> str:
+    for key in ("APP_VERSION", "RENDER_GIT_COMMIT"):
+        value = env.get(key)
+        if value and value != "dev":
+            return value
+    return "dev"
+
+
+APP_VERSION = _app_version()
 STARTED = time.monotonic()
 _DEEP_CACHE_SECONDS = 60
 _deep_cache: dict = {}
