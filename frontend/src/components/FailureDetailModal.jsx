@@ -1,84 +1,101 @@
-import React, { useEffect } from 'react';
-import ConfidenceBadge from './ConfidenceBadge';
+import { useState } from 'react';
+import { Check, Copy } from 'lucide-react';
+import Dialog from './Dialog';
+import { CategoryChip, ConfidenceMeter } from './ui';
+import { modelName } from './FailureTable';
 
-const FailureDetailModal = ({ failure, onClose }) => {
-  useEffect(() => {
-    const handleEsc = (e) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
-  }, [onClose]);
+const EVIDENCE = /error|err!|fail|exception|killed|denied|timed? ?out|not found|cannot|invalid|exit code/i;
 
-  if (!failure) return null;
+export function CopyButton({ text, label = 'Copy fix' }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className={`chip-btn copy-btn ${copied ? 'is-done' : ''}`}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1600);
+        } catch {
+          setCopied(false);
+        }
+      }}
+    >
+      <span className="copy-icons" aria-hidden="true">
+        <Copy size={14} strokeWidth={1.75} />
+        <Check size={14} strokeWidth={2} />
+      </span>
+      <span aria-live="polite">{copied ? 'Copied' : label}</span>
+    </button>
+  );
+}
+
+/** Log lines with the ones that explain the failure highlighted. */
+export function LogLines({ lines }) {
+  return (
+    <pre className="log" tabIndex={0} aria-label="Log lines">
+      {lines.map((l) => (
+        <span key={l.line} className={`log-line ${l.hit ? 'is-hit' : ''}`}>
+          <span className="log-no" aria-hidden="true">{l.line}</span>
+          {l.text}
+          {l.hit && <span className="sr-only"> (evidence)</span>}
+          {'\n'}
+        </span>
+      ))}
+    </pre>
+  );
+}
+
+export default function FailureDetailModal({ failure, originRect, onClose }) {
+  const snippet = failure.cleaned_log_snippet
+    ? failure.cleaned_log_snippet.split('\n').slice(0, 40).map((text, i) => ({ line: i + 1, text, hit: EVIDENCE.test(text) }))
+    : null;
+  const escalated = failure.model_used?.includes('sonnet');
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content" onClick={e => e.stopPropagation()}>
-        <div className="modal-header">
-          <div>
-            <h2 style={{ margin: '0 0 0.5rem', display: 'flex', alignItems: 'center', gap: '1rem' }}>
-              <span className="mono">{failure.job_name}</span> 
-              <span style={{ color: 'var(--text-secondary)' }}>#{failure.build_number}</span>
-            </h2>
-            <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
-              <span className={`badge badge-${(failure.category || 'unknown').toLowerCase().replace(' ', '_')}`}>
-                {failure.category}
-              </span>
-              <span style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-                {new Date(failure.timestamp).toLocaleString()}
-              </span>
-            </div>
-          </div>
-          <button className="btn-icon" onClick={onClose}>
-            <svg width="24" height="24" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12"></path></svg>
-          </button>
+    <Dialog
+      title={<><span className="mono">{failure.job_name}</span> <span className="muted">#{failure.build_number}</span></>}
+      subtitle={<><CategoryChip category={failure.category} /> <span className="muted">{new Date(failure.timestamp).toLocaleString()}</span></>}
+      originRect={originRect}
+      onClose={onClose}
+      wide
+    >
+      {failure.status === 'failed' ? (
+        <div className="callout callout--danger">
+          <h3>The analysis did not finish</h3>
+          <p>{failure.error_message || 'No error message was recorded.'}</p>
         </div>
-        
-        <div className="modal-body">
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem', marginBottom: '2rem' }}>
-            <div className="glass-panel" style={{ padding: '1.5rem' }}>
-              <h4 style={{ color: 'var(--text-secondary)', marginBottom: '1rem', textTransform: 'uppercase', fontSize: '0.75rem', letterSpacing: '0.05em' }}>Analysis Metadata</h4>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>Model Used</span>
-                  <span className="mono">{failure.model_used || 'N/A'}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>Confidence</span>
-                  <ConfidenceBadge score={failure.confidence} />
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>Cost</span>
-                  <span className="mono" style={{ color: '#10b981' }}>${(failure.estimated_cost_usd ?? 0).toFixed(5)}</span>
-                </div>
-              </div>
+      ) : (
+        <div className="detail-grid">
+          <section className="callout">
+            <h3>Root cause</h3>
+            <p>{failure.root_cause || 'Still analysing…'}</p>
+          </section>
+          <section className="callout callout--fix">
+            <div className="callout-head">
+              <h3>Suggested fix</h3>
+              {failure.suggested_fix && <CopyButton text={failure.suggested_fix} />}
             </div>
-          </div>
-
-          <div style={{ marginBottom: '2rem' }}>
-            <h4 style={{ color: 'var(--accent-primary)', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
-              Root Cause
-            </h4>
-            <div className="glass-panel" style={{ padding: '1.5rem', background: 'rgba(239, 68, 68, 0.05)', borderLeft: '4px solid var(--color-build-error)' }}>
-              <p style={{ lineHeight: 1.6, margin: 0, whiteSpace: 'pre-wrap' }}>{failure.root_cause}</p>
-            </div>
-          </div>
-
-          <div>
-            <h4 style={{ color: '#10b981', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-              Suggested Fix
-            </h4>
-            <div className="glass-panel" style={{ padding: '1.5rem', background: 'rgba(16, 185, 129, 0.05)', borderLeft: '4px solid #10b981' }}>
-              <p style={{ lineHeight: 1.6, margin: 0, whiteSpace: 'pre-wrap' }}>{failure.suggested_fix}</p>
-            </div>
-          </div>
+            <p>{failure.suggested_fix || '—'}</p>
+          </section>
         </div>
-      </div>
-    </div>
+      )}
+
+      <dl className="facts">
+        <div><dt>Confidence</dt><dd><ConfidenceMeter value={failure.confidence} /></dd></div>
+        <div><dt>Model</dt><dd>{modelName(failure.model_used)}{escalated && <span className="muted"> · escalated</span>}</dd></div>
+        <div><dt>Tokens</dt><dd className="tnum">{((failure.prompt_tokens || 0) + (failure.completion_tokens || 0)).toLocaleString()}</dd></div>
+        <div><dt>Cost</dt><dd className="tnum">${(failure.estimated_cost_usd ?? 0).toFixed(5)}</dd></div>
+        {failure.is_duplicate && <div><dt>Reused</dt><dd>Same log as #{failure.duplicate_of_id ?? 'an earlier run'}</dd></div>}
+      </dl>
+
+      {snippet && (
+        <section className="evidence">
+          <h3>Log lines the model saw</h3>
+          <LogLines lines={snippet} />
+        </section>
+      )}
+    </Dialog>
   );
-};
-
-export default FailureDetailModal;
+}

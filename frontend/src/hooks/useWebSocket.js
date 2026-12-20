@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 const WS_BASE_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:8000';
 const WS_URL = `${WS_BASE_URL.replace(/\/+$/, '')}/ws`;
 
-export function useWebSocket(onMessage) {
+export function useWebSocket(onMessage, enabled = true) {
   const [connected, setConnected] = useState(false);
 
   const ws = useRef(null);
@@ -24,6 +24,8 @@ export function useWebSocket(onMessage) {
   }, [onMessage]);
 
   useEffect(() => {
+    // Demo mode has no API to talk to; do not spam the console with failed sockets.
+    if (!enabled) return undefined;
     mounted.current = true;
     let stopped = false;
 
@@ -152,7 +154,7 @@ export function useWebSocket(onMessage) {
 
       setConnected(false);
     };
-  }, []);
+  }, [enabled]);
 
   return { connected };
 }

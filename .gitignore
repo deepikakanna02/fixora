@@ -141,3 +141,6 @@ interview-prep.md
 .claude/
 .env.local
 .env.*.local
+
+# Throwaway design previews
+.design-preview/

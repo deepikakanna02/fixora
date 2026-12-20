@@ -1,51 +1,139 @@
-import React from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Bell, Plus, RefreshCw } from 'lucide-react';
+import { useMagnetic } from '../lib/motion';
+import { timeAgo } from '../lib/categories';
+import { CategoryChip } from './ui';
 
-const Navbar = ({ connected, liveEvents = [] }) => {
+function Logo() {
   return (
-    <>
-      <style>{`
-        @keyframes pulse {
-          0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.4); }
-          70% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
-          100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
-        }
-      `}</style>
-      <nav className="glass-panel" style={{ margin: '1rem 2rem 0', padding: '1rem 2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderRadius: '12px', borderBottomLeftRadius: '0', borderBottomRightRadius: '0', borderBottom: 'none' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-          <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'linear-gradient(135deg, var(--accent-primary), var(--accent-secondary))', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 'bold' }}>
-            DA
-          </div>
-          <h1 style={{ fontSize: '1.25rem', margin: 0 }}>DevOps Assistant</h1>
-        </div>
-        <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
-          {/* Bell Icon with badge */}
-          <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-            <span style={{ fontSize: '1.25rem' }}>🔔</span>
-            {liveEvents.length > 0 && (
-              <span style={{ position: 'absolute', top: '-5px', right: '-8px', background: '#ef4444', color: 'white', borderRadius: '50%', padding: '2px 6px', fontSize: '0.7rem', fontWeight: 'bold' }}>
-                {liveEvents.length}
-              </span>
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
+      <path d="M5 19 L13 6 L21 15" fill="none" stroke="#9fc2ff" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" opacity="0.7" />
+      <circle cx="5" cy="19" r="2.6" fill="#9ff0d3" />
+      <circle cx="13" cy="6" r="2.6" fill="#9fc2ff" />
+      <circle cx="21" cy="15" r="2.6" fill="#ffc38a" />
+    </svg>
+  );
+}
+
+function Status({ mode, connected, onRetryLive }) {
+  if (mode === 'demo') {
+    return (
+      <span className="status status--demo">
+        <span className="status-dot" aria-hidden="true" />
+        Demo data
+        <button type="button" className="status-retry" onClick={onRetryLive} aria-label="Try the live API again">
+          <RefreshCw size={13} strokeWidth={2} aria-hidden="true" />
+        </button>
+        <span className="status-tip" role="tooltip">The API is not reachable, so this shows generated sample data and simulated live events.</span>
+      </span>
+    );
+  }
+  const live = mode === 'live' && connected;
+  return (
+    <span className={`status ${live ? 'status--live' : 'status--wait'}`}>
+      <span className="status-dot" aria-hidden="true" />
+      {mode === 'loading' ? 'Connecting' : live ? 'Live' : 'Reconnecting'}
+    </span>
+  );
+}
+
+export default function Navbar({ mode, connected, events, unread, onSeen, onAnalyze, onRetryLive, onOpenEvent }) {
+  const [open, setOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const [ring, setRing] = useState(false);
+  const bellRef = useRef(null);
+  const panelRef = useRef(null);
+  const cta = useMagnetic(0.22);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  // Wiggle the bell when a new event arrives.
+  useEffect(() => {
+    if (!unread) return undefined;
+    setRing(true);
+    const t = setTimeout(() => setRing(false), 700);
+    return () => clearTimeout(t);
+  }, [unread]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => {
+      if (!panelRef.current?.contains(e.target) && !bellRef.current?.contains(e.target)) setOpen(false);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        bellRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <header className={`topbar ${scrolled ? 'is-scrolled' : ''}`}>
+      <div className="topbar-inner glass">
+        <a className="brand" href="#top" aria-label="fixora home">
+          <Logo />
+          <span className="brand-name">fixora</span>
+        </a>
+        <nav className="topnav" aria-label="Sections">
+          <a href="#overview">Overview</a>
+          <a href="#trends">Trends</a>
+          <a href="#history">History</a>
+        </nav>
+        <div className="topbar-right">
+          <Status mode={mode} connected={connected} onRetryLive={onRetryLive} />
+          <div className="bell-wrap">
+            <button
+              ref={bellRef}
+              type="button"
+              className={`icon-btn bell ${ring ? 'is-ringing' : ''}`}
+              aria-label={unread ? `Recent analyses, ${unread} new` : 'Recent analyses'}
+              aria-expanded={open}
+              aria-controls="events-panel"
+              onClick={() => {
+                setOpen((o) => !o);
+                onSeen?.();
+              }}
+            >
+              <Bell size={18} strokeWidth={1.75} aria-hidden="true" />
+              {unread > 0 && <span className="badge-count" key={unread}>{unread > 9 ? '9+' : unread}</span>}
+            </button>
+            {open && (
+              <div ref={panelRef} id="events-panel" className="popover glass" role="dialog" aria-label="Recent analyses">
+                <div className="popover-head">Recent analyses</div>
+                {events.length === 0 ? (
+                  <p className="popover-empty">New analyses appear here as they finish.</p>
+                ) : (
+                  <ul className="event-list">
+                    {events.map((ev) => (
+                      <li key={`${ev.record_id}-${ev.timestamp}`}>
+                        <button type="button" onClick={() => { setOpen(false); onOpenEvent?.(ev); }}>
+                          <span className="event-job">{ev.job_name} <span>#{ev.build_number}</span></span>
+                          <span className="event-meta"><CategoryChip category={ev.category} size="sm" /> {timeAgo(ev.timestamp)}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             )}
           </div>
-          
-          {/* Live Indicator */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: connected ? 'rgba(16, 185, 129, 0.1)' : 'rgba(107, 114, 128, 0.1)', padding: '0.25rem 0.75rem', borderRadius: '999px' }}>
-            <span style={{
-              display: 'inline-block',
-              width: '8px',
-              height: '8px',
-              borderRadius: '50%',
-              background: connected ? '#10b981' : '#6b7280',
-              animation: connected ? 'pulse 2s infinite' : 'none'
-            }}></span>
-            <span style={{ fontSize: '0.75rem', fontWeight: 'bold', color: connected ? '#10b981' : '#6b7280' }}>
-              {connected ? 'LIVE' : 'OFFLINE'}
-            </span>
-          </div>
+          <button ref={cta} type="button" className="btn btn-primary" onClick={onAnalyze}>
+            <Plus size={16} strokeWidth={2} aria-hidden="true" /> Analyse a log
+          </button>
         </div>
-      </nav>
-    </>
+      </div>
+    </header>
   );
-};
-
-export default Navbar;
+}
