@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  categoryStats, costStats, createDemoFailures, diagnoseDemoLog, makeDemoEvent, queryFailures, SAMPLE_LOGS, seededRandom, trendStats,
+  categoryStats, costStats, createDemoFailures, diagnoseDemoLog, failureDetail, makeDemoEvent, makeDemoImport, queryFailures, recurringStats, SAMPLE_LOGS, seededRandom, trendStats,
 } from './demoData';
 import { CATEGORIES } from './categories';
 
@@ -120,5 +120,55 @@ describe('diagnoseDemoLog', () => {
     const d = diagnoseDemoLog('step one\nstep two\nall good here');
     expect(d.category).toBe('UNKNOWN');
     expect(d.confidence).toBeLessThan(0.7);
+  });
+});
+
+describe('recurring causes and detail', () => {
+  const failures = createDemoFailures(7, NOW);
+
+  it('gives every failure a signature, a log and evidence that points into it', () => {
+    for (const f of failures.slice(0, 40)) {
+      expect(f.signature).toMatch(/^[0-9a-f]{16}$/);
+      const lines = f.cleaned_log_snippet.split('\n');
+      for (const e of f.evidence) expect(lines[e.line - 1]).toBe(e.text);
+    }
+  });
+
+  it('groups by signature, most frequent first, like the API', () => {
+    const rows = recurringStats(failures, { days: 30, min_count: 2, limit: 6 }, NOW);
+    expect(rows.length).toBe(6);
+    for (let i = 1; i < rows.length; i++) expect(rows[i - 1].count).toBeGreaterThanOrEqual(rows[i].count);
+    const top = rows[0];
+    expect(failures.filter((f) => f.signature === top.signature)).toHaveLength(top.count);
+    expect(top.jobs.length).toBeLessThanOrEqual(5);
+    expect(new Date(top.last_seen) >= new Date(top.first_seen)).toBe(true);
+  });
+
+  it('filters the history by signature', () => {
+    const sig = failures[0].signature;
+    const { total } = queryFailures(failures, { signature: sig });
+    expect(total).toBe(failures.filter((f) => f.signature === sig).length);
+  });
+
+  it('adds recurrence to the detail view', () => {
+    const d = failureDetail(failures, failures[0].id);
+    expect(d.recurrence.count).toBe(failures.filter((f) => f.signature === failures[0].signature).length);
+    expect(failureDetail(failures, -1)).toBeNull();
+  });
+
+  it('simulates a GitHub import with github-sourced records', () => {
+    const recs = makeDemoImport('octo/shop', 3, NOW);
+    expect(recs).toHaveLength(3);
+    for (const r of recs) {
+      expect(r.source).toBe('github');
+      expect(r.job_name.startsWith('octo/shop · CI / ')).toBe(true);
+      expect(r.id).toBeUndefined();
+    }
+  });
+
+  it('gives a pasted demo log a signature from its first error line', () => {
+    const d = diagnoseDemoLog(SAMPLE_LOGS['npm peer conflict']);
+    expect(d.signature).toMatch(/^[0-9a-f]{16}$/);
+    expect(d.signature_text).toContain('npm err!');
   });
 });

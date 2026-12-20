@@ -2,6 +2,7 @@ import { lazy, Suspense, useMemo } from 'react';
 import { RefreshCw } from 'lucide-react';
 import StatsCards from '../components/StatsCards';
 import FailureTable, { FilterBar } from '../components/FailureTable';
+import RecurringCauses from '../components/RecurringCauses';
 import { ChartCard } from '../components/ui';
 import { CATEGORY_LABELS, rankCategories, timeAgo } from '../lib/categories';
 
@@ -38,8 +39,12 @@ export default function Dashboard({ data, mode, refreshing, lastUpdated, onRefre
   const loading = mode === 'loading';
   const stats = useMemo(() => deriveStats(data), [data]);
   const ranked = useMemo(() => rankCategories(data.categories), [data.categories]);
-  const { page, category, search } = filters;
+  const { page, category, search, signature } = filters;
   const setCategory = (c) => setFilters((f) => ({ ...f, category: c || '', page: 1 }));
+  const setSignature = (r) => {
+    setFilters((f) => ({ ...f, signature: r ? { id: r.signature, text: r.signature_text } : null, page: 1 }));
+    if (r) document.getElementById('history')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   return (
     <main id="top" className="page">
@@ -69,6 +74,8 @@ export default function Dashboard({ data, mode, refreshing, lastUpdated, onRefre
             onSearch={(s) => setFilters((f) => ({ ...f, search: s, page: 1 }))}
             category={category}
             onCategory={setCategory}
+            signature={signature}
+            onClearSignature={() => setSignature(null)}
             total={data.list.total}
           />
 
@@ -120,6 +127,13 @@ export default function Dashboard({ data, mode, refreshing, lastUpdated, onRefre
             </ChartCard>
           </div>
 
+          <RecurringCauses
+            items={data.recurring || []}
+            loading={loading}
+            selected={signature?.id}
+            onSelect={setSignature}
+          />
+
           <section id="history" className="history-section" aria-labelledby="history-title">
             <h2 id="history-title" className="section-title">History</h2>
             <FailureTable
@@ -131,7 +145,7 @@ export default function Dashboard({ data, mode, refreshing, lastUpdated, onRefre
               onOpen={onOpen}
               newIds={newIds}
               refreshing={refreshing}
-              replayKey={`${page}-${category}-${search}`}
+              replayKey={`${page}-${category}-${search}-${signature?.id || ''}`}
               loading={loading}
               skeletonRows={pageSize}
             />

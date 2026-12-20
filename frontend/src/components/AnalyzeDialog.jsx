@@ -1,16 +1,30 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, LoaderCircle, Sparkles } from 'lucide-react';
+import { Check, ClipboardPaste, FileUp, LoaderCircle, Sparkles, X } from 'lucide-react';
 import Dialog from './Dialog';
 import { CategoryChip, ConfidenceMeter } from './ui';
-import { CopyButton, LogLines } from './FailureDetailModal';
+import { CopyButton, LogLines, evidenceView } from './FailureDetailModal';
 import { modelName } from './FailureTable';
-import { analyzeFailure, getFailure } from '../api/client';
+import { analyzeFailure, errorMessage, getFailure, uploadLog } from '../api/client';
 import { diagnoseDemoLog, SAMPLE_LOGS } from '../lib/demoData';
 import { prefersReducedMotion } from '../lib/motion';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, prefersReducedMotion() ? 0 : ms));
 const NOISE = /^\s*$|^\[Pipeline\]|^\[\d{4}-\d\d-\d\d|^#\d+ (DONE|CACHED)|WARN deprecated/;
-const HIT = /error|err!|fail|exception|killed|denied|timed? ?out|not found|cannot|invalid|exit code/i;
+const MAX_BYTES = 5 * 1024 * 1024; // same limit as the API (MAX_UPLOAD_BYTES)
+
+export function formatBytes(n) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Why a file cannot be analysed, or '' if it can. */
+export function fileProblem(file) {
+  if (!file) return 'Choose a log file first.';
+  if (file.size === 0) return 'That file is empty.';
+  if (file.size > MAX_BYTES) return `That file is ${formatBytes(file.size)}; the limit is 5 MB. Upload the end of the log instead.`;
+  return '';
+}
 
 function Stage({ state, children, detail }) {
   return (
@@ -34,6 +48,10 @@ function Stage({ state, children, detail }) {
 export default function AnalyzeDialog({ mode, onClose, onDemoResult, onOpenRecord }) {
   const [job, setJob] = useState('web/checkout');
   const [log, setLog] = useState('');
+  const [input, setInput] = useState('paste'); // paste | upload
+  const [file, setFile] = useState(null);
+  const [dragging, setDragging] = useState(false);
+  const fileInput = useRef(null);
   const [error, setError] = useState('');
   const [phase, setPhase] = useState('form'); // form | running | done | failed
   const [stages, setStages] = useState([]);
@@ -45,9 +63,10 @@ export default function AnalyzeDialog({ mode, onClose, onDemoResult, onOpenRecor
 
   const runDemo = async () => {
     const t0 = performance.now();
-    const lines = log.split(/\r?\n/);
+    const text = input === 'upload' ? await file.text() : log;
+    const lines = text.split(/\r?\n/);
     const kept = lines.filter((l) => !NOISE.test(l));
-    const d = diagnoseDemoLog(log);
+    const d = diagnoseDemoLog(text);
     const escalate = d.confidence < 0.7;
     setStages([
       { label: 'Cleaning the log', state: 'active' },
@@ -84,19 +103,27 @@ export default function AnalyzeDialog({ mode, onClose, onDemoResult, onOpenRecor
       estimated_cost_usd: escalate ? 0.00653 : 0.00029,
       status: 'completed',
       is_duplicate: false,
-      cleaned_log_snippet: kept.join('\n'),
+      source: input,
+      signature: d.signature,
+      signature_text: d.signature_text,
+      cleaned_log_snippet: lines.join('\n'),
+      evidence: d.evidence,
     };
-    setResult({ record, evidence: lines.map((text, i) => ({ line: i + 1, text, hit: HIT.test(text) })), ms: performance.now() - t0 });
+    setResult({ record, ms: performance.now() - t0 });
     setPhase('done');
   };
 
   const runLive = async () => {
     const t0 = performance.now();
     setStages([
-      { label: 'Sending the log to the API', state: 'active' },
+      { label: input === 'upload' ? `Uploading ${file.name}` : 'Sending the log to the API', state: 'active' },
       { label: 'Analysing (cleaning, evidence, Claude)', state: 'idle' },
     ]);
-    const { data } = await analyzeFailure({ job_name: job.trim() || 'my-service/main', build_number: Math.floor(Date.now() / 1000) % 100000, log_content: log });
+    const jobName = job.trim() || 'my-service/main';
+    const build = Math.floor(Date.now() / 1000) % 100000;
+    const { data } = input === 'upload'
+      ? await uploadLog(file, jobName, build)
+      : await analyzeFailure({ job_name: jobName, build_number: build, log_content: log, source: 'paste' });
     setStage(0, { state: 'done', detail: `queued as record #${data.id}` });
     setStage(1, { state: 'active' });
     for (let i = 0; i < 60 && !cancelled.current; i++) {
@@ -104,9 +131,8 @@ export default function AnalyzeDialog({ mode, onClose, onDemoResult, onOpenRecor
       const { data: rec } = await getFailure(data.id);
       if (rec.status === 'completed' || rec.status === 'failed') {
         if (rec.status === 'failed') throw new Error(rec.error_message || 'The analysis failed.');
-        setStage(1, { state: 'done' });
-        const evidence = (rec.cleaned_log_snippet || log).split('\n').map((text, k) => ({ line: k + 1, text, hit: HIT.test(text) }));
-        setResult({ record: rec, evidence, ms: performance.now() - t0 });
+        setStage(1, { state: 'done', detail: rec.evidence?.length ? `${rec.evidence.length} evidence ${rec.evidence.length === 1 ? 'line' : 'lines'} cited` : undefined });
+        setResult({ record: rec, ms: performance.now() - t0 });
         setPhase('done');
         return;
       }
@@ -114,9 +140,22 @@ export default function AnalyzeDialog({ mode, onClose, onDemoResult, onOpenRecor
     throw new Error('The analysis is taking longer than 90 seconds. It will appear in the history when it finishes.');
   };
 
+  const pickFile = (f) => {
+    if (!f) return;
+    setFile(f);
+    setInput('upload');
+    setError(fileProblem(f));
+  };
+
   const submit = async (e) => {
     e.preventDefault();
-    if (log.trim().length < 20) {
+    if (input === 'upload') {
+      const problem = fileProblem(file);
+      if (problem) {
+        setError(problem);
+        return;
+      }
+    } else if (log.trim().length < 20) {
       setError('Paste at least a few lines of the failed log, or load a sample.');
       return;
     }
@@ -126,8 +165,10 @@ export default function AnalyzeDialog({ mode, onClose, onDemoResult, onOpenRecor
       await (mode === 'live' ? runLive() : runDemo());
     } catch (err) {
       if (cancelled.current) return;
-      setError(err?.response?.data?.detail?.toString?.() || err.message || 'Something went wrong.');
+      setError(errorMessage(err));
       setPhase('failed');
+      // A failed analysis is still a record in the history.
+      if (mode === 'live') onOpenRecord?.();
     }
   };
 
@@ -152,27 +193,76 @@ export default function AnalyzeDialog({ mode, onClose, onDemoResult, onOpenRecor
           <label className="field-label" htmlFor="az-job">Job name</label>
           <input id="az-job" className="input" value={job} onChange={(e) => setJob(e.target.value)} autoComplete="off" />
           <div className="field-row">
-            <label className="field-label" htmlFor="az-log">Log output</label>
-            <div className="samples" role="group" aria-label="Load a sample log">
-              {Object.keys(SAMPLE_LOGS).map((name) => (
-                <button key={name} type="button" className="chip-btn" onClick={() => { setLog(SAMPLE_LOGS[name]); setError(''); }}>
-                  {name}
-                </button>
-              ))}
+            <span className="field-label" id="az-log-label">Log</span>
+            <div className="seg seg--sm" role="group" aria-labelledby="az-log-label">
+              <button type="button" aria-pressed={input === 'paste'} onClick={() => { setInput('paste'); setError(''); }}>
+                <ClipboardPaste size={14} strokeWidth={1.75} aria-hidden="true" /> Paste
+              </button>
+              <button type="button" aria-pressed={input === 'upload'} onClick={() => { setInput('upload'); setError(''); }}>
+                <FileUp size={14} strokeWidth={1.75} aria-hidden="true" /> Upload file
+              </button>
             </div>
           </div>
-          <textarea
-            id="az-log"
-            className="input input--log"
-            rows={11}
-            spellCheck={false}
-            placeholder="Paste the end of a failed build log here"
-            value={log}
-            onChange={(e) => { setLog(e.target.value); if (error) setError(''); }}
-            aria-invalid={Boolean(error)}
-            aria-describedby={error ? 'az-error' : undefined}
-            data-autofocus
-          />
+          {input === 'paste' ? (
+            <>
+              <div className="samples" role="group" aria-label="Load a sample log">
+                <span className="muted">Samples:</span>
+                {Object.keys(SAMPLE_LOGS).map((name) => (
+                  <button key={name} type="button" className="chip-btn" onClick={() => { setLog(SAMPLE_LOGS[name]); setError(''); }}>
+                    {name}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                id="az-log"
+                className="input input--log"
+                rows={11}
+                spellCheck={false}
+                aria-labelledby="az-log-label"
+                placeholder="Paste the end of a failed build log here, or drop a .log file"
+                value={log}
+                onChange={(e) => { setLog(e.target.value); if (error) setError(''); }}
+                onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
+                onDrop={(e) => { if (e.dataTransfer.files[0]) { e.preventDefault(); pickFile(e.dataTransfer.files[0]); } }}
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? 'az-error' : undefined}
+                data-autofocus
+              />
+            </>
+          ) : (
+            <div
+              className={`dropzone ${dragging ? 'is-over' : ''} ${file ? 'has-file' : ''}`}
+              onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e) => { e.preventDefault(); setDragging(false); pickFile(e.dataTransfer.files[0]); }}
+            >
+              <input
+                ref={fileInput}
+                id="az-file"
+                type="file"
+                accept=".log,.txt,text/plain"
+                className="sr-only"
+                onChange={(e) => pickFile(e.target.files[0])}
+                aria-describedby={error ? 'az-error' : 'az-file-hint'}
+              />
+              {file ? (
+                <div className="dropzone-file">
+                  <FileUp size={20} strokeWidth={1.5} aria-hidden="true" />
+                  <span className="mono">{file.name}</span>
+                  <span className="muted tnum">{formatBytes(file.size)}</span>
+                  <button type="button" className="icon-btn icon-btn--sm" aria-label="Remove file" onClick={() => { setFile(null); setError(''); if (fileInput.current) fileInput.current.value = ''; }}>
+                    <X size={14} strokeWidth={2} aria-hidden="true" />
+                  </button>
+                </div>
+              ) : (
+                <label htmlFor="az-file" className="dropzone-label">
+                  <FileUp size={22} strokeWidth={1.5} aria-hidden="true" />
+                  <span><strong>Drop a log file here</strong> or <span className="text-link">browse</span></span>
+                  <span id="az-file-hint" className="muted">.log or .txt, up to 5 MB</span>
+                </label>
+              )}
+            </div>
+          )}
           {error && <p id="az-error" className="field-error" role="alert">{error}</p>}
           <div className="dialog-actions">
             <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
@@ -209,8 +299,8 @@ export default function AnalyzeDialog({ mode, onClose, onDemoResult, onOpenRecor
             </section>
           </div>
           <section className="evidence">
-            <h3>Evidence from the log</h3>
-            <LogLines lines={result.evidence.slice(-30)} />
+            <h3>{result.record.evidence?.length ? 'The lines the diagnosis used' : 'Log lines'}</h3>
+            <LogLines lines={evidenceView(result.record.cleaned_log_snippet, result.record.evidence)} />
           </section>
           <div className="dialog-actions">
             <button type="button" className="btn btn-ghost" onClick={reset}>Analyse another</button>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bell, Plus, RefreshCw } from 'lucide-react';
+import { Bell, GitBranch, Plus, RefreshCw } from 'lucide-react';
 import { useMagnetic } from '../lib/motion';
 import { timeAgo } from '../lib/categories';
 import { CategoryChip } from './ui';
@@ -37,7 +37,7 @@ function Status({ mode, connected, onRetryLive }) {
   );
 }
 
-export default function Navbar({ mode, connected, events, unread, onSeen, onAnalyze, onRetryLive, onOpenEvent }) {
+export default function Navbar({ mode, connected, events, unread, onSeen, onAnalyze, onGithub, onRetryLive, onOpenEvent }) {
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [ring, setRing] = useState(false);
@@ -93,6 +93,10 @@ export default function Navbar({ mode, connected, events, unread, onSeen, onAnal
         </nav>
         <div className="topbar-right">
           <Status mode={mode} connected={connected} onRetryLive={onRetryLive} />
+          <button type="button" className="icon-btn has-tip" aria-label="Import from GitHub Actions" onClick={onGithub}>
+            <GitBranch size={18} strokeWidth={1.75} aria-hidden="true" />
+            <span className="tip" aria-hidden="true">Import from GitHub</span>
+          </button>
           <div className="bell-wrap">
             <button
               ref={bellRef}

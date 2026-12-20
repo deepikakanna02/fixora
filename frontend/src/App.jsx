@@ -19,16 +19,19 @@ import { prefersReducedMotion } from './lib/motion';
 const MapBackground = lazy(() => import('./components/MapBackground'));
 const FailureDetailModal = lazy(() => import('./components/FailureDetailModal'));
 const AnalyzeDialog = lazy(() => import('./components/AnalyzeDialog'));
+const GitHubDialog = lazy(() => import('./components/GitHubDialog'));
 
 const PAGE_SIZE = 10;
 
 export default function App() {
-  const [filters, setFilters] = useState({ page: 1, category: '', search: '' });
+  const [filters, setFilters] = useState({ page: 1, category: '', search: '', signature: null });
   const [events, setEvents] = useState([]);
   const [unread, setUnread] = useState(0);
   const [newIds, setNewIds] = useState(() => new Set());
   const [detail, setDetail] = useState(null); // { failure, originRect }
   const [analyzing, setAnalyzing] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [demoRepos, setDemoRepos] = useState([]);
   const { toasts, addToast, dismiss } = useToasts();
   const reloadRef = useRef(null);
 
@@ -48,11 +51,12 @@ export default function App() {
     }), 4000);
   }, [addToast]);
 
-  const { mode, data, refreshing, lastUpdated, reload, retryLive, addDemoFailure } = useDashboardData({
+  const { mode, data, refreshing, lastUpdated, reload, retryLive, addDemoFailure, getDetail, demoImport } = useDashboardData({
     page: filters.page,
     pageSize: PAGE_SIZE,
     category: filters.category,
     search: filters.search,
+    signature: filters.signature?.id,
     onEvent: handleEvent,
   });
   reloadRef.current = reload;
@@ -105,6 +109,7 @@ export default function App() {
         unread={unread}
         onSeen={() => setUnread(0)}
         onAnalyze={() => setAnalyzing(true)}
+        onGithub={() => setImporting(true)}
         onRetryLive={retryLive}
         onOpenEvent={openEvent}
       />
@@ -122,7 +127,19 @@ export default function App() {
       />
       <LiveToast toasts={toasts} dismiss={dismiss} onOpen={(t) => { dismiss(t.id); openEvent(t); }} />
       <Suspense fallback={null}>
-        {detail && <FailureDetailModal failure={detail.failure} originRect={detail.originRect} onClose={() => setDetail(null)} />}
+        {detail && (
+          <FailureDetailModal
+            failure={detail.failure}
+            originRect={detail.originRect}
+            onClose={() => setDetail(null)}
+            getDetail={getDetail}
+            onShowRecurring={(id, text) => {
+              setDetail(null);
+              setFilters((f) => ({ ...f, signature: { id, text }, page: 1 }));
+              setTimeout(() => document.getElementById('history')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+            }}
+          />
+        )}
       {analyzing && (
         <AnalyzeDialog
           mode={mode}
@@ -135,6 +152,26 @@ export default function App() {
             }
           }}
           onOpenRecord={() => reload()}
+        />
+      )}
+      {importing && (
+        <GitHubDialog
+          mode={mode}
+          onClose={() => setImporting(false)}
+          demoRepos={demoRepos}
+          setDemoRepos={setDemoRepos}
+          onImported={() => reload()}
+          onDemoImport={(fullName) => {
+            const records = demoImport(fullName);
+            records.forEach((r, i) => setTimeout(() => {
+              const failure = addDemoFailure(r);
+              if (failure) {
+                pulseMap(failure.job_name, categoryColor(failure.category));
+                setNewIds((prev) => new Set(prev).add(failure.id));
+              }
+            }, i * 350));
+            return records.length;
+          }}
         />
       )}
       </Suspense>

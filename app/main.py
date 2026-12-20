@@ -4,20 +4,23 @@ main.py
 FastAPI application entry-point.
 
 Endpoints:
-  POST /analyze-failure   – Jenkins webhook; queues or runs analysis inline
-  GET  /failures          – Paginated list with optional filters
-  GET  /failures/{id}     – Single record
-  GET  /failures/stats/categories – Aggregated counts for the React chart
-  GET  /health            – Liveness / readiness probe
+  POST /analyze-failure          – JSON log or log URL (Jenkins, curl, dashboard paste)
+  POST /analyze-failure/upload   – multipart log file upload
+  GET  /failures                 – Paginated list; filters: job_name, category, signature, source
+  GET  /failures/{id}            – Single record with evidence lines and recurrence
+  GET  /failures/stats/*         – categories, cost, trends, recurring causes
+  /github/repos, /webhooks/github – GitHub Actions import (see github_routes.py)
+  GET  /health                   – Liveness / readiness probe
 """
 
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
+import asyncio
 import logging
 import os
 
-from fastapi import FastAPI, Depends, HTTPException, BackgroundTasks, Query
+from fastapi import FastAPI, Depends, File, Form, HTTPException, BackgroundTasks, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, desc, text
@@ -29,8 +32,11 @@ from app.models import (
     FailureCategory,
     Status,
     AnalyzeRequest,
+    FailureDetailResponse,
     FailureRecordResponse,
     FailureListResponse,
+    Recurrence,
+    RecurringCause,
 )
 
 logger = logging.getLogger(__name__)
@@ -38,6 +44,7 @@ logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 
 CELERY_ENABLED = os.getenv("CELERY_ENABLED", "true").lower() == "true"
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(5 * 1024 * 1024)))
 
 # Optional Celery import – app still works without Redis
 try:
@@ -59,6 +66,42 @@ async def _run_analysis_inline(
     await run_analysis(record_id, log_content, job_name, build_number, log_url)
 
 
+# Inline tasks started outside a request (GitHub webhook/periodic sync) are
+# kept here so they are not garbage-collected mid-run.
+_background: set = set()
+
+
+def dispatch_analysis(
+    record_id: int,
+    log_content: str,
+    job_name: str,
+    build_number: int,
+    log_url: Optional[str] = None,
+    background_tasks: Optional[BackgroundTasks] = None,
+) -> None:
+    """Queue the analysis on Celery, or run it inline if Celery is off or down."""
+    if CELERY_ENABLED and _CELERY_AVAILABLE:
+        try:
+            analyze_failure_task.apply_async(
+                args=(record_id, log_content, job_name, build_number, log_url),
+                retry=False,  # fail fast to the inline fallback below
+            )
+            logger.info("Enqueued Celery task for record %s", record_id)
+            return
+        except Exception as exc:
+            # Broker down: previously this raised a 500 and left the record
+            # stuck in "pending" forever. Fall back to running inline.
+            logger.warning("Celery enqueue failed (%s); running inline", exc)
+    args = (record_id, log_content, job_name, build_number, log_url)
+    if background_tasks is not None:
+        background_tasks.add_task(_run_analysis_inline, *args)
+    else:
+        task = asyncio.get_running_loop().create_task(_run_analysis_inline(*args))
+        _background.add(task)
+        task.add_done_callback(_background.discard)
+    logger.info("Scheduled inline analysis for record %s", record_id)
+
+
 # ---------------------------------------------------------------------------
 # App factory
 # ---------------------------------------------------------------------------
@@ -67,7 +110,14 @@ async def _run_analysis_inline(
 async def lifespan(app: FastAPI):
     logger.info("fixora API starting up")
     await init_db()
+    sync_task = None
+    from app import github_sync
+    if github_sync.SYNC_INTERVAL_MINUTES > 0:
+        sync_task = asyncio.create_task(github_sync.periodic_sync(async_session_maker, dispatch_analysis))
+        logger.info("GitHub sync every %s min", github_sync.SYNC_INTERVAL_MINUTES)
     yield
+    if sync_task:
+        sync_task.cancel()
     logger.info("fixora API shutting down")
 
 
@@ -88,7 +138,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
     allow_credentials=False,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["*"],
 )
 
@@ -147,36 +197,42 @@ async def analyze_failure(
         job_name=request.job_name,
         build_number=request.build_number,
         raw_log_url=request.log_url,
+        source=request.source,
         status=Status.PENDING.value,
     )
     db.add(record)
     await db.commit()
     await db.refresh(record)
 
-    log_content = request.log_content or ""
+    dispatch_analysis(record.id, request.log_content or "", request.job_name,
+                      request.build_number, request.log_url, background_tasks)
+    return record
 
-    queued = False
-    if CELERY_ENABLED and _CELERY_AVAILABLE:
-        try:
-            analyze_failure_task.apply_async(
-                args=(record.id, log_content, request.job_name,
-                      request.build_number, request.log_url),
-                retry=False,  # fail fast to the inline fallback below
-            )
-            queued = True
-            logger.info("Enqueued Celery task for record %s", record.id)
-        except Exception as exc:
-            # Broker down: previously this raised a 500 and left the record
-            # stuck in "pending" forever. Fall back to running inline.
-            logger.warning("Celery enqueue failed (%s); running inline", exc)
-    if not queued:
-        background_tasks.add_task(
-            _run_analysis_inline,
-            record.id, log_content, request.job_name,
-            request.build_number, request.log_url,
-        )
-        logger.info("Scheduled inline background task for record %s", record.id)
 
+@app.post("/analyze-failure/upload", response_model=FailureRecordResponse, status_code=202, tags=["analysis"])
+async def analyze_uploaded_log(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(..., description="A CI log as plain text (.log, .txt)"),
+    job_name: str = Form(..., min_length=1, max_length=255),
+    build_number: int = Form(0, ge=0),
+    db: AsyncSession = Depends(get_db),
+):
+    """Upload a failed CI log file; same pipeline as POST /analyze-failure."""
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, f"Log is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
+    if not data.strip():
+        raise HTTPException(422, "The uploaded file is empty")
+    if b"\x00" in data[:4096]:
+        raise HTTPException(415, "That looks like a binary file; upload the plain-text log")
+    log_content = data.decode("utf-8", errors="replace")
+
+    record = FailureRecord(job_name=job_name, build_number=build_number, source="upload",
+                           status=Status.PENDING.value)
+    db.add(record)
+    await db.commit()
+    await db.refresh(record)
+    dispatch_analysis(record.id, log_content, job_name, build_number, None, background_tasks)
     return record
 
 
@@ -184,8 +240,10 @@ async def analyze_failure(
 async def list_failures(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    job_name: Optional[str] = Query(None),
-    category: Optional[str] = Query(None),
+    job_name: Optional[str] = Query(None, max_length=255),
+    category: Optional[str] = Query(None, max_length=50),
+    signature: Optional[str] = Query(None, max_length=16),
+    source: Optional[str] = Query(None, max_length=32),
     db: AsyncSession = Depends(get_db),
 ):
     """Paginated list of FailureRecords with optional filters."""
@@ -195,6 +253,10 @@ async def list_failures(
         query = query.where(FailureRecord.job_name.ilike(f"%{job_name}%"))
     if category:
         query = query.where(FailureRecord.category == category.upper())
+    if signature:
+        query = query.where(FailureRecord.signature == signature)
+    if source:
+        query = query.where(FailureRecord.source == source)
 
     count_q = select(func.count()).select_from(query.subquery())
     total = (await db.scalar(count_q)) or 0
@@ -308,16 +370,75 @@ async def trend_stats(
     return result
 
 
-@app.get("/failures/{record_id}", response_model=FailureRecordResponse, tags=["history"])
+@app.get("/failures/stats/recurring", response_model=list[RecurringCause], tags=["stats"])
+async def recurring_causes(
+    days: int = Query(30, ge=1, le=365),
+    min_count: int = Query(2, ge=1, le=1000),
+    limit: int = Query(10, ge=1, le=50),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Failures grouped by signature (the normalised primary error line), most
+    frequent first: the causes that keep coming back.
+    """
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    count = func.count(FailureRecord.id).label("count")
+    last_seen = func.max(FailureRecord.timestamp).label("last_seen")
+    groups = (await db.execute(
+        select(FailureRecord.signature, count, func.min(FailureRecord.timestamp).label("first_seen"), last_seen)
+        .where(FailureRecord.signature.is_not(None), FailureRecord.timestamp >= since)
+        .group_by(FailureRecord.signature)
+        .having(count >= min_count)
+        .order_by(desc("count"), desc("last_seen"))
+        .limit(limit)
+    )).all()
+
+    out = []
+    for g in groups:
+        rows = (await db.execute(
+            select(FailureRecord)
+            .where(FailureRecord.signature == g.signature, FailureRecord.timestamp >= since)
+            .order_by(desc(FailureRecord.timestamp))
+            .limit(50)
+        )).scalars().all()
+        analysed = next((r for r in rows if r.category), rows[0])
+        jobs = list(dict.fromkeys(r.job_name for r in rows))[:5]
+        out.append(RecurringCause(
+            signature=g.signature, signature_text=rows[0].signature_text, category=analysed.category,
+            count=g.count, first_seen=g.first_seen, last_seen=g.last_seen, jobs=jobs,
+            latest_id=rows[0].id, root_cause=analysed.root_cause, suggested_fix=analysed.suggested_fix,
+        ))
+    return out
+
+
+@app.get("/failures/{record_id}", response_model=FailureDetailResponse, tags=["history"])
 async def get_failure(record_id: int, db: AsyncSession = Depends(get_db)):
-    """Fetch a single FailureRecord by primary key."""
+    """A single FailureRecord with its evidence lines and how often its cause has been seen."""
     record = await db.get(FailureRecord, record_id)
     if not record:
         raise HTTPException(status_code=404, detail=f"FailureRecord {record_id} not found")
-    return record
+    detail = FailureDetailResponse.model_validate(record)
+    if record.signature:
+        agg = (await db.execute(
+            select(func.count(FailureRecord.id), func.min(FailureRecord.timestamp), func.max(FailureRecord.timestamp))
+            .where(FailureRecord.signature == record.signature)
+        )).one()
+        jobs = (await db.execute(
+            select(FailureRecord.job_name)
+            .where(FailureRecord.signature == record.signature)
+            .group_by(FailureRecord.job_name)
+            .order_by(desc(func.max(FailureRecord.timestamp)))
+            .limit(5)
+        )).scalars().all()
+        detail.recurrence = Recurrence(count=agg[0], first_seen=agg[1], last_seen=agg[2], jobs=list(jobs))
+    return detail
 
 
-from fastapi import WebSocket, WebSocketDisconnect
+from fastapi import WebSocket, WebSocketDisconnect  # noqa: E402
+
+from app.github_routes import router as github_router  # noqa: E402
+
+app.include_router(github_router)
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):

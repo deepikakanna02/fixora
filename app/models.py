@@ -1,9 +1,10 @@
+import json
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Optional, List
-from sqlalchemy import String, Text, Enum as SAEnum, DateTime
+from typing import Annotated, Literal, Optional, List
+from sqlalchemy import String, Text, DateTime
 from sqlalchemy.orm import Mapped, mapped_column
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
 from .db import Base
 
 
@@ -65,21 +66,61 @@ class FailureRecord(Base):
     # RAG: top-3 similar failures stored as a JSON string
     similar_failures: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
+    # Lines of the cleaned log the diagnosis rests on: JSON [{"line": n, "text": "..."}]
+    evidence: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Fingerprint of the primary error line, for grouping recurring causes
+    signature: Mapped[Optional[str]] = mapped_column(String(16), index=True, nullable=True)
+    signature_text: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+
+    # Where the log came from: api | paste | upload | github | jenkins
+    source: Mapped[Optional[str]] = mapped_column(String(32), index=True, nullable=True)
+    source_url: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True)
+    # e.g. "github:owner/repo:job:123", so an import never creates duplicates
+    external_id: Mapped[Optional[str]] = mapped_column(String(255), index=True, nullable=True)
+
     # Lifecycle status
     status: Mapped[str] = mapped_column(String(50), default=Status.PENDING.value)
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class ConnectedRepo(Base):
+    """A GitHub repository whose failed Actions runs are imported."""
+    __tablename__ = "connected_repos"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    full_name: Mapped[str] = mapped_column(String(255), unique=True)
+    html_url: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True)
+    private: Mapped[bool] = mapped_column(default=False)
+    added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    last_synced_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_sync_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    imported_count: Mapped[int] = mapped_column(default=0)
 
 
 # ---------------------------------------------------------------------------
 # Pydantic schemas
 # ---------------------------------------------------------------------------
 
+Source = Literal["api", "paste", "upload", "github", "jenkins"]
+
+
+def _as_utc(value: datetime) -> datetime:
+    # SQLite drops tzinfo, so timestamps came back naive and browsers read
+    # them as local time ("5 hours ago" for a fresh failure in IST). Values
+    # are always written in UTC, so attach UTC when it is missing.
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
+
+UtcDateTime = Annotated[datetime, AfterValidator(_as_utc)]
+
+
 class AnalyzeRequest(BaseModel):
-    """Payload sent by Jenkins (or curl) to POST /analyze-failure."""
+    """Payload sent by Jenkins (or curl, or the dashboard) to POST /analyze-failure."""
     job_name: str
     build_number: int
     log_url: Optional[str] = None
     log_content: Optional[str] = None
+    source: Source = "api"
 
     @model_validator(mode="before")
     @classmethod
@@ -98,26 +139,43 @@ class FailureAnalysis(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0)
     suggested_fix: str
     chain_of_thought: Optional[str] = None
+    # Numbers of the log lines (as shown to the model) the diagnosis rests on
+    evidence_lines: List[int] = Field(default_factory=list)
 
 
-class FailureRecordResponse(BaseModel):
-    """API response schema for a single FailureRecord."""
+class EvidenceLine(BaseModel):
+    line: int
+    text: str
+
+
+def _from_json(value):
+    if value is None or isinstance(value, list):
+        return value
+    try:
+        return json.loads(value)
+    except (TypeError, ValueError):
+        return None
+
+
+class FailureSummary(BaseModel):
+    """A failure as listed in the history (without the log and evidence)."""
     id: int
     job_name: str
     build_number: int
-    timestamp: datetime
+    timestamp: UtcDateTime
     raw_log_url: Optional[str] = None
-    cleaned_log_snippet: Optional[str] = None
     category: Optional[str] = None
     root_cause: Optional[str] = None
     confidence: Optional[float] = None
     suggested_fix: Optional[str] = None
-    chain_of_thought: Optional[str] = None
     model_used: Optional[str] = None
     prompt_tokens: Optional[int] = None
     completion_tokens: Optional[int] = None
     estimated_cost_usd: Optional[float] = None
-    similar_failures: Optional[str] = None
+    signature: Optional[str] = None
+    signature_text: Optional[str] = None
+    source: Optional[str] = None
+    source_url: Optional[str] = None
     is_duplicate: Optional[bool] = False
     duplicate_of_id: Optional[int] = None
     status: str
@@ -125,17 +183,73 @@ class FailureRecordResponse(BaseModel):
 
     model_config = {"from_attributes": True}
 
-    @field_validator("timestamp")
+
+class FailureRecordResponse(FailureSummary):
+    """A single failure with its cleaned log and the lines the diagnosis used."""
+    cleaned_log_snippet: Optional[str] = None
+    chain_of_thought: Optional[str] = None
+    similar_failures: Optional[str] = None
+    evidence: Optional[List[EvidenceLine]] = None
+
+    @field_validator("evidence", mode="before")
     @classmethod
-    def assume_utc(cls, value: datetime) -> datetime:
-        # SQLite drops tzinfo, so timestamps came back naive and browsers
-        # read them as local time ("5 hours ago" for a fresh failure in IST).
-        # Values are always written in UTC, so attach UTC when it is missing.
-        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+    def parse_evidence(cls, value):
+        return _from_json(value)
+
+
+class Recurrence(BaseModel):
+    """How often this record's cause has been seen."""
+    count: int
+    first_seen: UtcDateTime
+    last_seen: UtcDateTime
+    jobs: List[str]
+
+
+class FailureDetailResponse(FailureRecordResponse):
+    recurrence: Optional[Recurrence] = None
 
 
 class FailureListResponse(BaseModel):
-    items: List[FailureRecordResponse]
+    items: List[FailureSummary]
     total: int
     page: int
     page_size: int
+
+
+class RecurringCause(BaseModel):
+    signature: str
+    signature_text: Optional[str] = None
+    category: Optional[str] = None
+    count: int
+    first_seen: UtcDateTime
+    last_seen: UtcDateTime
+    jobs: List[str]
+    latest_id: int
+    root_cause: Optional[str] = None
+    suggested_fix: Optional[str] = None
+
+
+class ConnectRepoRequest(BaseModel):
+    full_name: str = Field(pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", max_length=200,
+                           description="owner/repo")
+
+
+class ConnectedRepoResponse(BaseModel):
+    id: int
+    full_name: str
+    html_url: Optional[str] = None
+    private: bool = False
+    added_at: UtcDateTime
+    last_synced_at: Optional[UtcDateTime] = None
+    last_sync_error: Optional[str] = None
+    imported_count: int = 0
+
+    model_config = {"from_attributes": True}
+
+
+class SyncResult(BaseModel):
+    repo: str
+    runs_checked: int
+    imported: int
+    skipped: int
+    record_ids: List[int]

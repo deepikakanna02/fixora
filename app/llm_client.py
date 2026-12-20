@@ -74,8 +74,13 @@ FAILURE_ANALYSIS_SCHEMA = {
             "type": "string",
             "description": "Actionable steps to fix this failure",
         },
+        "evidence_lines": {
+            "type": "array",
+            "items": {"type": "integer"},
+            "description": "Numbers of the log lines that show the root cause",
+        },
     },
-    "required": ["category", "root_cause", "confidence", "suggested_fix"],
+    "required": ["category", "root_cause", "confidence", "suggested_fix", "evidence_lines"],
     "additionalProperties": False,
 }
 

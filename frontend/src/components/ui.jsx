@@ -57,7 +57,8 @@ export function CategoryChip({ category, size = 'md' }) {
 
 /** Confidence as a short bar plus the number; under 70% is flagged for review. */
 export function ConfidenceMeter({ value }) {
-  const pct = Math.round((Number(value) || 0) * 100);
+  if (value == null || Number.isNaN(Number(value))) return <span className="muted" aria-label="No confidence">—</span>;
+  const pct = Math.round(Number(value) * 100);
   const low = pct < 70;
   return (
     <span className={`meter ${low ? 'is-low' : ''}`} title={low ? 'Low confidence: worth a human check' : undefined}>

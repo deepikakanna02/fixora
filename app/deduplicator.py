@@ -59,6 +59,8 @@ async def copy_cached_analysis(
     new_record.confidence = cached.confidence
     new_record.suggested_fix = cached.suggested_fix
     new_record.chain_of_thought = cached.chain_of_thought
+    # Same cleaned log, so the cited line numbers still point at the same lines.
+    new_record.evidence = cached.evidence or new_record.evidence
     new_record.model_used = f"{cached.model_used} (cached)"
     new_record.prompt_tokens = 0
     new_record.completion_tokens = 0
