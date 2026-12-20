@@ -1,0 +1,138 @@
+2026-10-21T08:57:20.9712365Z ##[group]Run pytest tests/ -v --cov=app --cov-report=xml
+2026-10-21T08:57:20.9712759Z ^[[36;1mpytest tests/ -v --cov=app --cov-report=xml^[[0m
+2026-10-21T08:57:20.9772074Z shell: /usr/bin/bash -e {0}
+2026-10-21T08:57:20.9772304Z env:
+2026-10-21T08:57:20.9772538Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.15/x64
+2026-10-21T08:57:20.9772892Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.15/x64/lib/pkgconfig
+2026-10-21T08:57:20.9773225Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.15/x64
+2026-10-21T08:57:20.9773556Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.15/x64
+2026-10-21T08:57:20.9773861Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.15/x64
+2026-10-21T08:57:20.9774161Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.15/x64/lib
+2026-10-21T08:57:20.9774422Z   SQLITE_FALLBACK: true
+2026-10-21T08:57:20.9774613Z   ANTHROPIC_API_KEY: test-key
+2026-10-21T08:57:20.9774808Z   CELERY_ENABLED: false
+2026-10-21T08:57:20.9775055Z   CHROMA_ENABLED: false
+2026-10-21T08:57:20.9775241Z ##[endgroup]
+2026-10-21T08:57:28.2982331Z ============================= test session starts ==============================
+2026-10-21T08:57:28.2983387Z platform linux -- Python 3.12.15, pytest-9.1.1, pluggy-1.7.0 -- /opt/hostedtoolcache/Python/3.12.15/x64/bin/python
+2026-10-21T08:57:28.2984403Z cachedir: .pytest_cache
+2026-10-21T08:57:28.2984888Z rootdir: /home/runner/work/fixora/fixora
+2026-10-21T08:57:28.2985523Z plugins: asyncio-1.4.0, Faker-40.43.0, langsmith-0.14.11, cov-7.1.0, anyio-4.15.1
+2026-10-21T08:57:28.2986590Z asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+2026-10-21T08:57:28.4035960Z collecting ... collected 32 items
+2026-10-21T08:57:28.4036579Z 
+2026-10-21T08:57:28.5108797Z tests/test_api.py::test_health_returns_200 PASSED                        [  3%]
+2026-10-21T08:57:28.5272636Z tests/test_api.py::test_health_structure PASSED                          [  6%]
+2026-10-21T08:57:28.7339294Z tests/test_api.py::test_analyze_failure_returns_202 PASSED               [  9%]
+2026-10-21T08:57:28.8448093Z tests/test_api.py::test_analyze_failure_with_log_url PASSED              [ 12%]
+2026-10-21T08:57:28.8614558Z tests/test_api.py::test_analyze_failure_requires_log_or_url PASSED       [ 15%]
+2026-10-21T08:57:28.8774075Z tests/test_api.py::test_analyze_failure_missing_job_name PASSED          [ 18%]
+2026-10-21T08:57:28.9016653Z tests/test_api.py::test_list_failures_empty PASSED                       [ 21%]
+2026-10-21T08:57:28.9405267Z tests/test_api.py::test_list_failures_pagination PASSED                  [ 25%]
+2026-10-21T08:57:28.9692807Z tests/test_api.py::test_list_failures_filter_by_category PASSED          [ 28%]
+2026-10-21T08:57:28.9972557Z tests/test_api.py::test_list_failures_filter_by_job_name PASSED          [ 31%]
+2026-10-21T08:57:29.0205489Z tests/test_api.py::test_get_failure_by_id PASSED                         [ 34%]
+2026-10-21T08:57:29.0399281Z tests/test_api.py::test_get_failure_404 PASSED                           [ 37%]
+2026-10-21T08:57:29.0587204Z tests/test_api.py::test_category_stats_empty PASSED                      [ 40%]
+2026-10-21T08:57:29.0825216Z tests/test_api.py::test_category_stats_counts PASSED                     [ 43%]
+2026-10-21T08:57:29.4186829Z tests/test_llm_client.py::test_analyze_returns_failure_analysis FAILED   [ 46%]
+2026-10-21T08:57:29.4982860Z tests/test_llm_client.py::test_tiered_routing_uses_fast_model_when_confident FAILED [ 50%]
+2026-10-21T08:57:29.5771129Z tests/test_llm_client.py::test_tiered_routing_uses_strong_model_when_low_confidence FAILED [ 53%]
+2026-10-21T08:57:29.6556760Z tests/test_llm_client.py::test_retry_on_timeout FAILED                   [ 56%]
+2026-10-21T08:57:29.7356415Z tests/test_llm_client.py::test_fallback_on_all_retries_fail FAILED       [ 59%]
+2026-10-21T08:57:29.7788270Z tests/test_llm_client.py::test_cost_calculation FAILED                   [ 62%]
+2026-10-21T08:57:29.8543257Z tests/test_llm_client.py::test_pydantic_validation_rejects_invalid_category FAILED [ 65%]
+2026-10-21T08:57:29.8634282Z tests/test_log_processor.py::test_strips_ansi_codes FAILED               [ 68%]
+2026-10-21T08:57:29.8705484Z tests/test_log_processor.py::test_strips_timestamps FAILED               [ 71%]
+2026-10-21T08:57:29.8779020Z tests/test_log_processor.py::test_strips_jenkins_pipeline_noise FAILED   [ 75%]
+2026-10-21T08:57:29.8829077Z tests/test_log_processor.py::test_extract_key_lines_finds_errors FAILED  [ 78%]
+2026-10-21T08:57:29.8876519Z tests/test_log_processor.py::test_extract_key_lines_includes_context FAILED [ 81%]
+2026-10-21T08:57:29.8949949Z tests/test_log_processor.py::test_truncation_under_limit FAILED          [ 84%]
+2026-10-21T08:57:29.9028734Z tests/test_log_processor.py::test_truncation_over_limit FAILED           [ 87%]
+2026-10-21T08:57:29.9101271Z tests/test_log_processor.py::test_truncation_keeps_tail FAILED           [ 90%]
+2026-10-21T08:57:29.9150796Z tests/test_log_processor.py::test_process_full_pipeline FAILED           [ 93%]
+2026-10-21T08:57:29.9223118Z tests/test_log_processor.py::test_empty_log FAILED                       [ 96%]
+2026-10-21T08:57:30.0738384Z tests/test_log_processor.py::test_log_with_only_noise FAILED             [100%]
+2026-10-21T08:57:30.0739094Z 
+2026-10-21T08:57:30.0739537Z =================================== FAILURES ===================================
+2026-10-21T08:57:30.0740339Z ____________________ test_analyze_returns_failure_analysis _____________________
+2026-10-21T08:57:30.0740860Z 
+2026-10-21T08:57:30.0741271Z mock_anthropic = <MagicMock name='AsyncAnthropic' id='140249605960096'>
+2026-10-21T08:57:30.0742109Z mock_anthropic_response = <MagicMock name='AsyncAnthropic().messages.create()' id='140249605914304'>
+2026-10-21T08:57:30.0742740Z 
+2026-10-21T08:57:30.0743015Z     @pytest.mark.asyncio
+2026-10-21T08:57:30.0743508Z     @patch('app.llm_client.AsyncAnthropic')
+2026-10-21T08:57:30.0744260Z     async def test_analyze_returns_failure_analysis(mock_anthropic, mock_anthropic_response):
+2026-10-21T08:57:30.0745003Z         mock_instance = AsyncMock()
+2026-10-21T08:57:30.0745528Z         mock_anthropic.return_value = mock_instance
+2026-10-21T08:57:30.0746203Z         mock_instance.messages.create.return_value = mock_anthropic_response
+2026-10-21T08:57:30.0746841Z     
+2026-10-21T08:57:30.0747238Z         client = LLMClient()
+2026-10-21T08:57:30.0747959Z >       result = await client.analyze("some log")
+2026-10-21T08:57:30.0748506Z                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-10-21T08:57:30.0748892Z 
+2026-10-21T08:57:30.0749177Z tests/test_llm_client.py:27: 
+2026-10-21T08:57:30.0750133Z _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+2026-10-21T08:57:30.0750725Z app/llm_client.py:93: in analyze
+2026-10-21T08:57:30.0751412Z     system_prompt, messages = build_prompt(log_snippet, similar_failures_context, job_name)
+2026-10-21T08:57:30.0752170Z                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-10-21T08:57:30.0752777Z app/prompts.py:132: in build_prompt
+2026-10-21T08:57:30.0753331Z     formatted = failure_analysis_prompt.format_messages(
+2026-10-21T08:57:30.0754252Z /opt/hostedtoolcache/Python/3.12.15/x64/lib/python3.12/site-packages/langchain_core/prompts/chat.py:1195: in format_messages
+2026-10-21T08:57:30.0755215Z     message = message_template.format_messages(**kwargs)
+2026-10-21T08:57:30.0755798Z               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-10-21T08:57:30.0756714Z /opt/hostedtoolcache/Python/3.12.15/x64/lib/python3.12/site-packages/langchain_core/prompts/chat.py:565: in format_messages
+2026-10-21T08:57:30.0757898Z     return [self.format(**kwargs)]
+2026-10-21T08:57:30.0758383Z             ^^^^^^^^^^^^^^^^^^^^^
+2026-10-21T08:57:30.0759176Z /opt/hostedtoolcache/Python/3.12.15/x64/lib/python3.12/site-packages/langchain_core/prompts/chat.py:598: in format
+2026-10-21T08:57:30.0760020Z     text = self.prompt.format(**kwargs)
+2026-10-21T08:57:30.0760508Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-10-21T08:57:30.0761614Z /opt/hostedtoolcache/Python/3.12.15/x64/lib/python3.12/site-packages/langchain_core/prompts/prompt.py:201: in format
+2026-10-21T08:57:30.0762650Z     return DEFAULT_FORMATTER_MAPPING[self.template_format](self.template, **kwargs)
+2026-10-21T08:57:30.0763366Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-10-21T08:57:30.0764077Z /opt/hostedtoolcache/Python/3.12.15/x64/lib/python3.12/string.py:190: in format
+2026-10-21T08:57:30.0764802Z     return self.vformat(format_string, args, kwargs)
+2026-10-21T08:57:30.0765369Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-10-21T08:57:30.0766184Z /opt/hostedtoolcache/Python/3.12.15/x64/lib/python3.12/site-packages/langchain_core/utils/formatting.py:48: in vformat
+2026-10-21T08:57:30.0767079Z     return super().vformat(format_string, args, kwargs)
+2026-10-21T08:57:30.0767789Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-10-21T08:57:30.0768477Z /opt/hostedtoolcache/Python/3.12.15/x64/lib/python3.12/string.py:194: in vformat
+2026-10-21T08:57:30.0769245Z     result, _ = self._vformat(format_string, args, kwargs, used_args, 2)
+2026-10-21T08:57:30.0769888Z                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-10-21T08:57:30.0770577Z /opt/hostedtoolcache/Python/3.12.15/x64/lib/python3.12/string.py:234: in _vformat
+2026-10-21T08:57:30.0771304Z     obj, arg_used = self.get_field(field_name, args, kwargs)
+2026-10-21T08:57:30.0771831Z                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-10-21T08:57:30.4185968Z ___________________________ test_log_with_only_noise ___________________________
+2026-10-21T08:57:30.4186344Z 
+2026-10-21T08:57:30.4186676Z     def test_log_with_only_noise():
+2026-10-21T08:57:30.4187068Z         log = "[Pipeline] start\n[Pipeline] end"
+2026-10-21T08:57:30.4187619Z >       assert LogProcessor.process(log) == ""
+2026-10-21T08:57:30.4187999Z                ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-10-21T08:57:30.4188523Z E       TypeError: LogProcessor.process() missing 1 required positional argument: 'raw_log'
+2026-10-21T08:57:30.4188971Z 
+2026-10-21T08:57:30.4189163Z tests/test_log_processor.py:65: TypeError
+2026-10-21T08:57:30.4189658Z ================================ tests coverage ================================
+2026-10-21T08:57:30.4190199Z _______________ coverage: platform linux, python 3.12.15-final-0 _______________
+2026-10-21T08:57:30.4190594Z 
+2026-10-21T08:57:30.4190781Z Coverage XML written to file coverage.xml
+2026-10-21T08:57:30.4191218Z =========================== short test summary info ============================
+2026-10-21T08:57:30.4191919Z FAILED tests/test_llm_client.py::test_analyze_returns_failure_analysis - KeyError: '"category"'
+2026-10-21T08:57:30.4192745Z FAILED tests/test_llm_client.py::test_tiered_routing_uses_fast_model_when_confident - KeyError: '"category"'
+2026-10-21T08:57:30.4193631Z FAILED tests/test_llm_client.py::test_tiered_routing_uses_strong_model_when_low_confidence - KeyError: '"category"'
+2026-10-21T08:57:30.4194402Z FAILED tests/test_llm_client.py::test_retry_on_timeout - KeyError: '"category"'
+2026-10-21T08:57:30.4195164Z FAILED tests/test_llm_client.py::test_fallback_on_all_retries_fail - KeyError: '"category"'
+2026-10-21T08:57:30.4196180Z FAILED tests/test_llm_client.py::test_cost_calculation - AttributeError: 'LLMClient' object has no attribute 'calculate_cost'. Did you mean: '_calculate_cost'?
+2026-10-21T08:57:30.4197249Z FAILED tests/test_llm_client.py::test_pydantic_validation_rejects_invalid_category - KeyError: '"category"'
+2026-10-21T08:57:30.4198368Z FAILED tests/test_log_processor.py::test_strips_ansi_codes - AttributeError: type object 'LogProcessor' has no attribute 'clean_log'
+2026-10-21T08:57:30.4199450Z FAILED tests/test_log_processor.py::test_strips_timestamps - AttributeError: type object 'LogProcessor' has no attribute 'clean_log'
+2026-10-21T08:57:30.4200537Z FAILED tests/test_log_processor.py::test_strips_jenkins_pipeline_noise - AttributeError: type object 'LogProcessor' has no attribute 'clean_log'
+2026-10-21T08:57:30.4201756Z FAILED tests/test_log_processor.py::test_extract_key_lines_finds_errors - TypeError: LogProcessor.extract_key_lines() missing 1 required positional argument: 'log'
+2026-10-21T08:57:30.4203097Z FAILED tests/test_log_processor.py::test_extract_key_lines_includes_context - TypeError: LogProcessor.extract_key_lines() got an unexpected keyword argument 'context_lines'
+2026-10-21T08:57:30.4204525Z FAILED tests/test_log_processor.py::test_truncation_under_limit - AttributeError: type object 'LogProcessor' has no attribute 'truncate_log'
+2026-10-21T08:57:30.4205653Z FAILED tests/test_log_processor.py::test_truncation_over_limit - AttributeError: type object 'LogProcessor' has no attribute 'truncate_log'
+2026-10-21T08:57:30.4206756Z FAILED tests/test_log_processor.py::test_truncation_keeps_tail - AttributeError: type object 'LogProcessor' has no attribute 'truncate_log'
+2026-10-21T08:57:30.4208010Z FAILED tests/test_log_processor.py::test_process_full_pipeline - TypeError: LogProcessor.process() got an unexpected keyword argument 'max_length'
+2026-10-21T08:57:30.4209143Z FAILED tests/test_log_processor.py::test_empty_log - TypeError: LogProcessor.process() missing 1 required positional argument: 'raw_log'
+2026-10-21T08:57:30.4210257Z FAILED tests/test_log_processor.py::test_log_with_only_noise - TypeError: LogProcessor.process() missing 1 required positional argument: 'raw_log'
+2026-10-21T08:57:30.4211083Z ======================== 18 failed, 14 passed in 1.79s =========================
+2026-10-21T08:57:31.2629871Z ##[error]Process completed with exit code 1.

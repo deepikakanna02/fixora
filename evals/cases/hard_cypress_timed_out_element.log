@@ -1,0 +1,14 @@
+2026-11-18T14:02:09.0910000Z ##[group]Run npx cypress run --browser chrome
+2026-11-18T14:02:09.2530000Z   Running:  checkout.cy.ts                                                    (3 of 7)
+2026-11-18T14:02:09.4860000Z   Checkout
+2026-11-18T14:02:09.7900000Z     ✓ shows the basket (912ms)
+2026-11-18T14:02:10.1650000Z     1) completes payment with a saved card
+2026-11-18T14:02:10.6110000Z   1 passing (14s)
+2026-11-18T14:02:10.7280000Z   1 failing
+2026-11-18T14:02:10.9160000Z   1) Checkout
+2026-11-18T14:02:11.1750000Z        completes payment with a saved card:
+2026-11-18T14:02:11.5050000Z      AssertionError: Timed out retrying after 4000ms: Expected to find element: `[data-cy=pay-now]`, but never found it.
+2026-11-18T14:02:11.9060000Z       at Context.eval (webpack:///./cypress/e2e/checkout.cy.ts:41:10)
+2026-11-18T14:02:12.3780000Z   (Screenshots)
+2026-11-18T14:02:12.5210000Z   -  /home/runner/work/shop/shop/cypress/screenshots/checkout.cy.ts/Checkout -- completes payment with a saved card (failed).png
+2026-11-18T14:02:12.7350000Z ##[error]Process completed with exit code 1.

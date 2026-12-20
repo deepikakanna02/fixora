@@ -1,11 +1,13 @@
 """End-to-end tests of app.pipeline.run_analysis with Claude mocked out."""
+import asyncio
 import json
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from sqlalchemy import select
 
-from app.llm_client import LLMAnalysisError
-from app.models import FailureAnalysis, FailureRecord, Status
+from app.llm_client import ANALYSIS_VERSION, LLMAnalysisError, LLMCallRecord
+from app.models import FailureAnalysis, FailureRecord, LLMCall, Status
 from app.pipeline import run_analysis
 
 
@@ -20,6 +22,8 @@ def pipeline_env(session_factory, mock_llm_response):
          patch("app.pipeline.LLMClient") as llm_cls:
         notifier_cls.return_value.notify = AsyncMock(return_value={})
         llm_cls.return_value.analyze = analyze
+        llm_cls.return_value.calls = []
+        analyze.llm = llm_cls.return_value
         yield analyze
 
 
@@ -139,3 +143,73 @@ async def test_failed_analysis_is_broadcast(session_factory, pipeline_env, sampl
     assert message["type"] == "analysis_failed"
     assert message["record_id"] == rid and message["build_number"] == 7
     assert "401" in message["error"]
+
+
+def _calls(*statuses):
+    return [LLMCallRecord(model="claude-haiku-5-5", tier="fast", attempt=i + 1, status=st,
+                          input_tokens=100 if st == "ok" else 0, output_tokens=40 if st == "ok" else 0,
+                          latency_ms=812.5, cost_usd=0.00003 if st == "ok" else 0.0)
+            for i, st in enumerate(statuses)]
+
+
+async def _saved_calls(session_factory, record_id):
+    async with session_factory() as s:
+        return (await s.execute(select(LLMCall).where(LLMCall.record_id == record_id)
+                                .order_by(LLMCall.id))).scalars().all()
+
+
+async def test_llm_calls_are_saved_with_the_record(session_factory, pipeline_env, sample_log):
+    pipeline_env.llm.calls = _calls("timeout", "ok")
+    rid = await add_record(session_factory)
+    await run_analysis(rid, sample_log, "api/main", 1)
+    rows = await _saved_calls(session_factory, rid)
+    assert [(r.attempt, r.status, r.input_tokens) for r in rows] == [(1, "timeout", 0), (2, "ok", 100)]
+    assert all(r.purpose == "analysis" and r.latency_ms == 812.5 for r in rows)
+    record = await get_record(session_factory, rid)
+    assert record.analysis_version == ANALYSIS_VERSION
+
+
+async def test_llm_calls_are_saved_when_the_analysis_fails(session_factory, pipeline_env, sample_log):
+    pipeline_env.llm.calls = _calls("overloaded", "overloaded", "overloaded")
+    pipeline_env.side_effect = LLMAnalysisError("claude-haiku-5-5 call failed: OverloadedError")
+    rid = await add_record(session_factory)
+    await run_analysis(rid, sample_log, "api/main", 1)
+    assert [r.status for r in await _saved_calls(session_factory, rid)] == ["overloaded"] * 3
+    assert (await get_record(session_factory, rid)).status == Status.FAILED.value
+
+
+async def test_cache_ignores_analyses_from_an_older_prompt(session_factory, pipeline_env, sample_log):
+    first = await add_record(session_factory)
+    await run_analysis(first, sample_log, "api/main", 1)
+    async with session_factory() as s:
+        (await s.get(FailureRecord, first)).analysis_version = "old-prompt"
+        await s.commit()
+    second = await add_record(session_factory, build_number=2)
+    await run_analysis(second, sample_log, "api/main", 2)
+    assert pipeline_env.await_count == 2
+    assert not (await get_record(session_factory, second)).is_duplicate
+
+
+async def test_identical_logs_arriving_together_are_analysed_once(session_factory, pipeline_env, sample_log):
+    result = pipeline_env.return_value
+
+    async def slow_analyze(**kwargs):
+        await asyncio.sleep(0.05)
+        return result
+    pipeline_env.side_effect = slow_analyze
+    a = await add_record(session_factory, build_number=1)
+    b = await add_record(session_factory, build_number=2)
+    await asyncio.gather(run_analysis(a, sample_log, "api/main", 1),
+                         run_analysis(b, sample_log, "api/main", 2))
+    assert pipeline_env.await_count == 1
+    records = [await get_record(session_factory, rid) for rid in (a, b)]
+    assert sorted(r.is_duplicate for r in records) == [False, True]
+    assert all(r.status == Status.COMPLETED.value for r in records)
+
+
+async def test_failing_notification_does_not_fail_the_analysis(session_factory, pipeline_env, sample_log):
+    with patch("app.pipeline.Notifier") as notifier_cls:
+        notifier_cls.return_value.notify = AsyncMock(side_effect=RuntimeError("slack down"))
+        rid = await add_record(session_factory)
+        await run_analysis(rid, sample_log, "api/main", 1)
+    assert (await get_record(session_factory, rid)).status == Status.COMPLETED.value

@@ -25,7 +25,10 @@ MAX_LINE_CHARS = 400
 
 _ERROR_MARKERS = re.compile(
     r"error|fatal|exception|failed|failure|cannot|could not|no such file|refused|"
-    r"timed? ?out|killed|oom|denied|not found|panic|traceback|assert",
+    r"timed? ?out|killed|oom|denied|not found|panic|traceback|assert|"
+    # test runners and compilers that do not say "error"
+    r"\bfail\b|^\s*(expected|received|want|got):|, want |\bundefined: |unresolved reference|"
+    r"mismatched types|incompatible types|\u25cf ",
     re.IGNORECASE,
 )
 # Summary lines that say *that* something failed, not *why*.
@@ -42,6 +45,10 @@ _GENERIC = re.compile(
     r"|^\[error\]\s*$"
     r"|^\[error\] -> \[help 1\]"
     r"|^\W*failed\W*$"
+    r"|^\W*fail\W*$"
+    r"|^\W*(fail|ok)\s+\S+\s+[\d.]+s\W*$"
+    r"|^\W*tests?:\s+\d+ failed"
+    r"|^\W*test suites?:\s+\d+ failed"
     r"|^\W*(\[info\]\s*)?\d+ (errors?|problems?)\b",
     re.IGNORECASE,
 )
@@ -50,7 +57,9 @@ _STRONG = re.compile(
     r"error:|error\[|exception:|fatal:|fatal error|assertionerror|cannot find|"
     r"could not (find|resolve)|no matching distribution|heap out of memory|"
     r"oomkilled|exit code 137|connection (refused|timed out)|timed out|"
-    r"copy failed|not found|permission denied|npm err! (code|404|eresolve)",
+    r"copy failed|not found|permission denied|npm err! (code|404|eresolve)|"
+    r"--- fail:|^\W*fail\s+\S+\.(test|spec)\.|, want |undefined: |unresolved reference|"
+    r"mismatched types|incompatible types|^\s*expected:",
     re.IGNORECASE,
 )
 

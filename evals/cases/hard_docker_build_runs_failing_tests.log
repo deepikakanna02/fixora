@@ -1,0 +1,17 @@
+2026-11-18T14:02:09.0910000Z ##[group]Run docker build -t storefront:ci .
+2026-11-18T14:02:09.2530000Z #9 [build 4/6] RUN npm ci
+2026-11-18T14:02:09.4860000Z #9 41.82 added 701 packages in 41s
+2026-11-18T14:02:09.7900000Z #9 DONE 43.1s
+2026-11-18T14:02:10.1650000Z #10 [build 5/6] RUN npm test -- --ci
+2026-11-18T14:02:10.6110000Z #10 1.902 FAIL src/cart/totals.test.js
+2026-11-18T14:02:10.7280000Z #10 1.903   ● cart totals › adds sales tax to the subtotal
+2026-11-18T14:02:10.9160000Z #10 1.903     expect(received).toBeCloseTo(expected)
+2026-11-18T14:02:11.1750000Z #10 1.903     Expected: 107
+2026-11-18T14:02:11.5050000Z #10 1.903     Received: 100
+2026-11-18T14:02:11.9060000Z #10 1.905 Tests: 1 failed, 64 passed, 65 total
+2026-11-18T14:02:12.3780000Z #10 ERROR: process "/bin/sh -c npm test -- --ci" did not complete successfully: exit code: 1
+2026-11-18T14:02:12.5210000Z ------
+2026-11-18T14:02:12.7350000Z  > [build 5/6] RUN npm test -- --ci:
+2026-11-18T14:02:13.0200000Z ------
+2026-11-18T14:02:13.3760000Z ERROR: failed to solve: process "/bin/sh -c npm test -- --ci" did not complete successfully: exit code: 1
+2026-11-18T14:02:13.8030000Z ##[error]Process completed with exit code 1.

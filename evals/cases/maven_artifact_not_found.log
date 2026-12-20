@@ -1,0 +1,12 @@
+[2026-11-12 03:04:10] [Pipeline] sh
+[2026-11-12 03:04:11] + mvn -B -U package
+[2026-11-12 03:04:13] [INFO] Scanning for projects...
+[2026-11-12 03:04:13] [INFO] Building notification-service 4.2.0-SNAPSHOT
+[2026-11-12 03:04:14] Downloading from central: https://repo.maven.apache.org/maven2/com/acme/common-events/2.3.1/common-events-2.3.1.pom
+[2026-11-12 03:04:16] [WARNING] The POM for com.acme:common-events:jar:2.3.1 is missing, no dependency information available
+[2026-11-12 03:04:16] [INFO] BUILD FAILURE
+[2026-11-12 03:04:17] [ERROR] Failed to execute goal on project notification-service: Could not resolve dependencies for project com.acme:notification-service:jar:4.2.0-SNAPSHOT
+[2026-11-12 03:04:19] [ERROR] dependency: com.acme:common-events:jar:2.3.1 (compile)
+[2026-11-12 03:04:19] [ERROR] 	com.acme:common-events:jar:2.3.1 was not found in https://repo.maven.apache.org/maven2 during a previous attempt.
+[2026-11-12 03:04:20] ERROR: script returned exit code 1
+[2026-11-12 03:04:22] Finished: FAILURE

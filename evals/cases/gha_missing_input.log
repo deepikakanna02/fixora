@@ -1,0 +1,6 @@
+2026-11-04T10:15:22.1370000Z ##[group]Run aws-actions/configure-aws-credentials@v4
+2026-11-04T10:15:22.3270000Z with:
+2026-11-04T10:15:22.5700000Z   aws-region: eu-west-1
+2026-11-04T10:15:22.8660000Z   role-to-assume:
+2026-11-04T10:15:23.2150000Z ##[endgroup]
+2026-11-04T10:15:23.3570000Z ##[error]Input required and not supplied: role-to-assume

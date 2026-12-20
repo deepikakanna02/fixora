@@ -124,7 +124,7 @@ logs/
 log/
 # Sample CI logs are test fixtures, not runtime logs
 !tests/sample_logs/*.log
-!tests/eval/logs/*.log
+!evals/cases/*.log
 
 # =============================================================================
 # Misc
@@ -141,6 +141,9 @@ interview-prep.md
 .claude/
 .env.local
 .env.*.local
+
+# Eval outputs (CI uploads them as an artifact)
+evals/results/
 
 # Throwaway design previews
 .design-preview/

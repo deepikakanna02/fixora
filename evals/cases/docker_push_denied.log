@@ -1,0 +1,6 @@
+2026-11-04T10:15:22.1370000Z ##[group]Run docker push ghcr.io/acme/api:1.9.0
+2026-11-04T10:15:22.3270000Z The push refers to repository [ghcr.io/acme/api]
+2026-11-04T10:15:22.5700000Z 5f70bf18a086: Preparing
+2026-11-04T10:15:22.8660000Z a3ed95caeb02: Preparing
+2026-11-04T10:15:23.2150000Z denied: permission_denied: The token provided does not match expected scopes.
+2026-11-04T10:15:23.3570000Z ##[error]Process completed with exit code 1.

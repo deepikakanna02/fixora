@@ -1,0 +1,11 @@
+2026-11-04T10:15:22.1370000Z ##[group]Run docker build -t api:ci .
+2026-11-04T10:15:22.3270000Z #0 building with "default" instance using docker driver
+2026-11-04T10:15:22.5700000Z #1 [internal] load build definition from Dockerfile
+2026-11-04T10:15:22.8660000Z #1 transferring dockerfile: 712B done
+2026-11-04T10:15:23.2150000Z #2 [internal] load metadata for docker.io/library/python:3.12-slim
+2026-11-04T10:15:23.3570000Z #2 ERROR: failed to do request: Head "https://registry-1.docker.io/v2/library/python/manifests/3.12-slim": dial tcp: lookup registry-1.docker.io on 127.0.0.53:53: read udp 127.0.0.1:41537->127.0.0.53:53: i/o timeout
+2026-11-04T10:15:23.5520000Z ------
+2026-11-04T10:15:23.8000000Z  > [internal] load metadata for docker.io/library/python:3.12-slim:
+2026-11-04T10:15:24.1010000Z ------
+2026-11-04T10:15:24.4550000Z ERROR: failed to solve: python:3.12-slim: failed to resolve source metadata for docker.io/library/python:3.12-slim: failed to do request: dial tcp: lookup registry-1.docker.io: i/o timeout
+2026-11-04T10:15:24.6020000Z ##[error]Process completed with exit code 1.

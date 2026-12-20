@@ -1,0 +1,18 @@
+2026-11-04T10:15:22.1370000Z ##[group]Run npm test -- --ci
+2026-11-04T10:15:22.3270000Z > api@2.8.1 test
+2026-11-04T10:15:22.5700000Z > jest --ci
+2026-11-04T10:15:22.8660000Z PASS src/routes/health.test.ts
+2026-11-04T10:15:23.2150000Z PASS src/lib/money.test.ts
+2026-11-04T10:15:23.3570000Z FAIL src/routes/orders.test.ts
+2026-11-04T10:15:23.5520000Z   ● POST /orders › applies the loyalty discount
+2026-11-04T10:15:23.8000000Z     expect(received).toBe(expected) // Object.is equality
+2026-11-04T10:15:24.1010000Z     Expected: 90
+2026-11-04T10:15:24.4550000Z     Received: 100
+2026-11-04T10:15:24.6020000Z       41 |     const res = await request(app).post('/orders').send(order);
+2026-11-04T10:15:24.8020000Z       42 |     expect(res.status).toBe(201);
+2026-11-04T10:15:25.0550000Z     > 43 |     expect(res.body.total).toBe(90);
+2026-11-04T10:15:25.3610000Z          |                            ^
+2026-11-04T10:15:25.7200000Z       at Object.<anonymous> (src/routes/orders.test.ts:43:28)
+2026-11-04T10:15:25.8720000Z Test Suites: 1 failed, 2 passed, 3 total
+2026-11-04T10:15:26.0770000Z Tests:       1 failed, 37 passed, 38 total
+2026-11-04T10:15:26.3350000Z ##[error]Process completed with exit code 1.

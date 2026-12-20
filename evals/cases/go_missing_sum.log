@@ -1,0 +1,4 @@
+2026-11-04T10:15:22.1370000Z ##[group]Run go vet ./...
+2026-11-04T10:15:22.3270000Z internal/server/router.go:9:2: missing go.sum entry for module providing package github.com/rs/cors (imported by github.com/acme/ledger/internal/server); to add:
+2026-11-04T10:15:22.5700000Z 	go get github.com/acme/ledger/internal/server
+2026-11-04T10:15:22.8660000Z ##[error]Process completed with exit code 1.

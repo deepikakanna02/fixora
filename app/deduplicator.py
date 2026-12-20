@@ -3,6 +3,9 @@ deduplicator.py
 ---------------
 Checks if a cleaned log has been analyzed recently (within DEDUP_WINDOW_HOURS)
 by comparing SHA-256 hashes. Returns the cached FailureRecord if found.
+
+Only analyses made with the current ANALYSIS_VERSION (a hash of the prompt,
+schema and models) count, so changing the prompt invalidates the cache.
 """
 import hashlib
 import os
@@ -10,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from app.llm_client import ANALYSIS_VERSION
 from app.models import FailureRecord
 
 DEDUP_ENABLED = os.getenv("DEDUP_ENABLED", "true").lower() == "true"
@@ -29,16 +33,18 @@ async def find_cached_result(
     """
     if not DEDUP_ENABLED:
         return None
-    
+
     cutoff = datetime.now(timezone.utc) - timedelta(hours=DEDUP_WINDOW_HOURS)
-    
+
     result = await session.execute(
         select(FailureRecord)
         .where(
             FailureRecord.log_hash == log_hash,
             FailureRecord.status == "completed",
             FailureRecord.timestamp >= cutoff,
-            FailureRecord.is_duplicate == False
+            FailureRecord.is_duplicate.is_(False),
+            # Answers from an older prompt or model are not reused.
+            FailureRecord.analysis_version == ANALYSIS_VERSION,
         )
         .order_by(FailureRecord.timestamp.desc())
         .limit(1)
@@ -67,6 +73,7 @@ async def copy_cached_analysis(
     new_record.estimated_cost_usd = 0.0
     new_record.is_duplicate = True
     new_record.duplicate_of_id = cached.id
+    new_record.analysis_version = cached.analysis_version
     new_record.status = "completed"
     await session.commit()
     await session.refresh(new_record)

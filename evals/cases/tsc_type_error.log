@@ -1,0 +1,12 @@
+2026-11-04T10:15:22.1370000Z ##[group]Run npm run build
+2026-11-04T10:15:22.3270000Z > web@3.4.0 build
+2026-11-04T10:15:22.5700000Z > tsc -b && vite build
+2026-11-04T10:15:22.8660000Z src/components/Cart/CartSummary.tsx(48,11): error TS2322: Type 'number | undefined' is not assignable to type 'number'.
+2026-11-04T10:15:23.2150000Z   Type 'undefined' is not assignable to type 'number'.
+2026-11-04T10:15:23.3570000Z src/hooks/useCheckout.ts(112,27): error TS2345: Argument of type 'string | null' is not assignable to parameter of type 'string'.
+2026-11-04T10:15:23.5520000Z   Type 'null' is not assignable to type 'string'.
+2026-11-04T10:15:23.8000000Z Found 2 errors in 2 files.
+2026-11-04T10:15:24.1010000Z Errors  Files
+2026-11-04T10:15:24.4550000Z      1  src/components/Cart/CartSummary.tsx:48
+2026-11-04T10:15:24.6020000Z      1  src/hooks/useCheckout.ts:112
+2026-11-04T10:15:24.8020000Z ##[error]Process completed with exit code 2.

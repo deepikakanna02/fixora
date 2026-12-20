@@ -13,7 +13,6 @@ asyncpg==0.32.0
 
 # LLM
 anthropic==2.23.0
-tenacity==9.2.1
 
 # Queue
 celery==5.7.0

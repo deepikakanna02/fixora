@@ -33,6 +33,8 @@ from app.models import (
     Status,
     AnalyzeRequest,
     FailureDetailResponse,
+    LLMCall,
+    LLMCallResponse,
     FailureRecordResponse,
     FailureListResponse,
     Recurrence,
@@ -431,14 +433,20 @@ async def get_failure(record_id: int, db: AsyncSession = Depends(get_db)):
             .limit(5)
         )).scalars().all()
         detail.recurrence = Recurrence(count=agg[0], first_seen=agg[1], last_seen=agg[2], jobs=list(jobs))
+    calls = (await db.execute(
+        select(LLMCall).where(LLMCall.record_id == record_id).order_by(LLMCall.id)
+    )).scalars().all()
+    detail.llm_calls = [LLMCallResponse.model_validate(c) for c in calls]
     return detail
 
 
 from fastapi import WebSocket, WebSocketDisconnect  # noqa: E402
 
 from app.github_routes import router as github_router  # noqa: E402
+from app.llm_routes import router as llm_router  # noqa: E402
 
 app.include_router(github_router)
+app.include_router(llm_router)
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):

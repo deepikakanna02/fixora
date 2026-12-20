@@ -1,0 +1,10 @@
+[2026-11-12 03:04:10] [Pipeline] sh
+[2026-11-12 03:04:11] + pip install -r requirements.txt
+[2026-11-12 03:04:13] Collecting fastapi==0.115.6
+[2026-11-12 03:04:13]   Downloading fastapi-0.115.6-py3-none-any.whl (94 kB)
+[2026-11-12 03:04:14] Collecting scipy==1.14.1
+[2026-11-12 03:04:16] WARNING: Retrying (Retry(total=4, connect=None, read=None, redirect=None, status=None)) after connection broken by 'ReadTimeoutError("HTTPSConnectionPool(host='files.pythonhosted.org', port=443): Read timed out. (read timeout=15)")': /packages/scipy-1.14.1.whl
+[2026-11-12 03:04:16] WARNING: Retrying (Retry(total=0, connect=None, read=None, redirect=None, status=None)) after connection broken by 'ReadTimeoutError("HTTPSConnectionPool(host='files.pythonhosted.org', port=443): Read timed out. (read timeout=15)")': /packages/scipy-1.14.1.whl
+[2026-11-12 03:04:17] ERROR: Could not install packages due to an OSError: HTTPSConnectionPool(host='files.pythonhosted.org', port=443): Max retries exceeded with url: /packages/scipy-1.14.1.whl (Caused by ReadTimeoutError("HTTPSConnectionPool(host='files.pythonhosted.org', port=443): Read timed out. (read timeout=15)"))
+[2026-11-12 03:04:19] ERROR: script returned exit code 1
+[2026-11-12 03:04:19] Finished: FAILURE

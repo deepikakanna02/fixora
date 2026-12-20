@@ -1,0 +1,9 @@
+2026-11-04T10:15:22.1370000Z ##[group]Run npm run lint
+2026-11-04T10:15:22.3270000Z > web@3.4.0 lint
+2026-11-04T10:15:22.5700000Z > eslint . --max-warnings 0
+2026-11-04T10:15:22.8660000Z /home/runner/work/web/web/src/pages/Settings.tsx
+2026-11-04T10:15:23.2150000Z   31:9   error    'useMemo' is defined but never used                   @typescript-eslint/no-unused-vars
+2026-11-04T10:15:23.3570000Z   64:6   warning  React Hook useEffect has a missing dependency: 'load'  react-hooks/exhaustive-deps
+2026-11-04T10:15:23.5520000Z ✖ 2 problems (1 error, 1 warning)
+2026-11-04T10:15:23.8000000Z ESLint found too many warnings (maximum: 0).
+2026-11-04T10:15:24.1010000Z ##[error]Process completed with exit code 1.

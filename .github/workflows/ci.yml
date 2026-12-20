@@ -33,13 +33,24 @@ jobs:
         run: pip install -r requirements-dev.txt
       - name: Run tests
         run: pytest -v --cov=app --cov-report=term --cov-report=xml
-      - name: Eval (mock classifier)
-        run: python -m tests.eval_set --mock
-      - name: Upload coverage report
+      # Offline: the keyword baseline plus the deterministic parts of the
+      # pipeline (log cleaning keeps the cause line, evidence picks it).
+      # Floors sit just under today's numbers, so a regression fails the PR.
+      - name: Eval (offline baseline)
+        run: python -m evals.run --min-accuracy 0.8 --min-evidence 0.9 --min-retention 1.0
+      # Saved Claude answers from `python -m evals.run --mode live --yes --record`
+      # are graded on every PR at no cost.
+      - name: Eval (recorded Claude answers)
+        if: hashFiles('evals/recordings/*.json') != ''
+        run: python -m evals.run --mode replay --min-accuracy 0.85 --min-evidence 0.8
+      - name: Upload coverage and eval reports
+        if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: coverage
-          path: coverage.xml
+          name: reports
+          path: |
+            coverage.xml
+            evals/results/
 
   frontend:
     name: Frontend test and build

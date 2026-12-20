@@ -1,0 +1,12 @@
+[2026-11-12 03:04:10] [Pipeline] sh
+[2026-11-12 03:04:11] + kubectl -n prod set image deployment/checkout checkout=registry.acme.io/checkout:2026.11.12-3
+[2026-11-12 03:04:13] deployment.apps/checkout image updated
+[2026-11-12 03:04:13] + kubectl -n prod rollout status deployment/checkout --timeout=5m
+[2026-11-12 03:04:14] Waiting for deployment "checkout" rollout to finish: 1 out of 4 new replicas have been updated...
+[2026-11-12 03:04:16] Waiting for deployment "checkout" rollout to finish: 1 out of 4 new replicas have been updated...
+[2026-11-12 03:04:16] error: deployment "checkout" exceeded its progress deadline
+[2026-11-12 03:04:17] + kubectl -n prod get pods -l app=checkout
+[2026-11-12 03:04:19] NAME                        READY   STATUS             RESTARTS   AGE
+[2026-11-12 03:04:19] checkout-6d9f7b5c4-2xkqp    0/1     CrashLoopBackOff   5          5m12s
+[2026-11-12 03:04:20] ERROR: script returned exit code 1
+[2026-11-12 03:04:22] Finished: FAILURE

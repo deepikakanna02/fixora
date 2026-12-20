@@ -1,0 +1,16 @@
+[2026-11-12 03:04:10] [Pipeline] sh
+[2026-11-12 03:04:11] + ./gradlew test --parallel
+[2026-11-12 03:04:13] > Task :search-core:compileJava
+[2026-11-12 03:04:13] > Task :search-core:test
+[2026-11-12 03:04:14] Exception in thread "Test worker" java.lang.OutOfMemoryError: Java heap space
+[2026-11-12 03:04:16] 	at java.base/java.util.Arrays.copyOf(Arrays.java:3537)
+[2026-11-12 03:04:16] 	at com.acme.search.index.SegmentMerger.merge(SegmentMerger.java:211)
+[2026-11-12 03:04:17] > Task :search-core:test FAILED
+[2026-11-12 03:04:19] FAILURE: Build failed with an exception.
+[2026-11-12 03:04:19] * What went wrong:
+[2026-11-12 03:04:20] Execution failed for task ':search-core:test'.
+[2026-11-12 03:04:22] > Process 'Gradle Test Executor 3' finished with non-zero exit value 1
+[2026-11-12 03:04:22]   This problem might be caused by incorrect test process configuration.
+[2026-11-12 03:04:23] BUILD FAILED in 6m 14s
+[2026-11-12 03:04:25] ERROR: script returned exit code 1
+[2026-11-12 03:04:25] Finished: FAILURE

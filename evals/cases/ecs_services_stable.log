@@ -1,0 +1,4 @@
+2026-11-04T10:15:22.1370000Z ##[group]Run aws-actions/amazon-ecs-deploy-task-definition@v2
+2026-11-04T10:15:22.3270000Z Deployment started. Watch this deployment's progress in the Amazon ECS console: https://console.aws.amazon.com/ecs/v2/clusters/prod/services/api/events
+2026-11-04T10:15:22.5700000Z ##[error]Failed to deploy: Resource is not in the state servicesStable
+2026-11-04T10:15:22.8660000Z Error: Resource is not in the state servicesStable

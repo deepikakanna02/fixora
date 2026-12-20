@@ -1,0 +1,6 @@
+[2026-11-12 03:04:10] [Pipeline] sh
+[2026-11-12 03:04:11] + kubectl apply -f k8s/overlays/staging --dry-run=server
+[2026-11-12 03:04:13] configmap/api-config unchanged (server dry run)
+[2026-11-12 03:04:13] error: error parsing k8s/overlays/staging/deployment.yaml: error converting YAML to JSON: yaml: line 23: did not find expected key
+[2026-11-12 03:04:14] ERROR: script returned exit code 1
+[2026-11-12 03:04:16] Finished: FAILURE
