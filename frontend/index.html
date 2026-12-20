@@ -2,16 +2,47 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
-    <title>DevOps Assistant Dashboard</title>
+    <meta name="description" content="fixora reads failed CI logs from Jenkins, GitHub Actions and Docker and uses Claude to explain the root cause, suggest a fix and say how sure it is." />
+    <meta name="theme-color" content="#090b18" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>fixora · CI failure analysis</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!--
+        Static shell: the top bar and intro painted before the JavaScript
+        arrives. React replaces it on first render with the same markup
+        (Navbar.jsx and the intro in Dashboard.jsx), so keep the text in step.
+      -->
+      <header class="topbar">
+        <div class="topbar-inner glass">
+          <a class="brand" href="#top" aria-label="fixora home">
+            <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M5 19 L13 6 L21 15" fill="none" stroke="#9fc2ff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.7"/><circle cx="5" cy="19" r="2.6" fill="#9ff0d3"/><circle cx="13" cy="6" r="2.6" fill="#9fc2ff"/><circle cx="21" cy="15" r="2.6" fill="#ffc38a"/></svg>
+            <span class="brand-name">fixora</span>
+          </a>
+          <nav class="topnav" aria-label="Sections"><a href="#overview">Overview</a><a href="#trends">Trends</a><a href="#history">History</a></nav>
+          <div class="topbar-right">
+            <span class="status status--wait"><span class="status-dot" aria-hidden="true"></span>Connecting</span>
+            <div class="bell-wrap"><span class="icon-btn bell" aria-hidden="true"><svg width="18" height="18"></svg></span></div>
+            <span class="btn btn-primary"><svg width="16" height="16" aria-hidden="true"></svg> Analyse a log</span>
+          </div>
+        </div>
+      </header>
+      <main id="top" class="page">
+        <section id="overview" class="intro">
+          <div>
+            <h1 class="intro-title">Pipeline health</h1>
+            <p class="intro-sub">fixora reads failed CI logs, finds the lines that matter and asks Claude for the root cause, a fix and how sure it is.</p>
+          </div>
+          <div class="intro-meta">
+            <span class="muted">Connecting…</span>
+            <span class="btn btn-ghost"><svg width="15" height="15" aria-hidden="true"></svg> Refresh</span>
+          </div>
+        </section>
+      </main>
+    </div>
+    <noscript>fixora needs JavaScript to show the dashboard.</noscript>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
