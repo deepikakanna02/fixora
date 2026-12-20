@@ -2,50 +2,79 @@ name: CI
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main]
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  test:
+  backend:
+    name: Backend tests
     runs-on: ubuntu-latest
-    services:
-      redis:
-        image: redis:7-alpine
-        ports: [6379:6379]
-    
+    env:
+      SQLITE_FALLBACK: "true"
+      ANTHROPIC_API_KEY: test-key
+      CELERY_ENABLED: "false"
+      CHROMA_ENABLED: "false"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
-          python-version: '3.12'
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: pip install -r requirements-dev.txt
       - name: Run tests
-        env:
-          SQLITE_FALLBACK: true
-          ANTHROPIC_API_KEY: test-key
-          CELERY_ENABLED: false
-          CHROMA_ENABLED: false
-        run: pytest tests/ -v --cov=app --cov-report=xml
-      - name: Upload coverage
-        uses: codecov/codecov-action@v4
+        run: pytest -v --cov=app --cov-report=term --cov-report=xml
+      - name: Eval (mock classifier)
+        run: python -m tests.eval_set --mock
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v5
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-  
-  build:
-    needs: test
+          name: coverage
+          path: coverage.xml
+
+  frontend:
+    name: Frontend test and build
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
+    defaults:
+      run:
+        working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  docker:
+    name: Build and push image
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write   # the default token is read-only; ghcr push needs this
+    steps:
+      - uses: actions/checkout@v5
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v5
+      - uses: docker/build-push-action@v6
         with:
           context: .
           push: true

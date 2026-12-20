@@ -6,6 +6,7 @@ import FailureDetailModal from '../components/FailureDetailModal';
 import LoadingSpinner from '../components/LoadingSpinner';
 import TrendChart from '../components/TrendChart';
 import { getFailures, getCategoryStats, getCostStats } from '../api/client';
+import { CATEGORIES, pickMostCommon, timeAgo } from '../lib/categories';
 
 // ---------------------------------------------------------------------------
 // Mock data – shown when the FastAPI backend is not reachable
@@ -32,7 +33,6 @@ const MOCK_STATS = [
   { category: 'CONFIG_ERROR', count: 3 },
 ];
 
-const CATEGORIES = ['BUILD_ERROR','TEST_FAILURE','DEPENDENCY_ERROR','NETWORK_TIMEOUT','OOM_KILL','DOCKER_ERROR','CONFIG_ERROR','LINT_ERROR','DEPLOY_ERROR','UNKNOWN'];
 
 // ---------------------------------------------------------------------------
 // Dashboard
@@ -93,9 +93,7 @@ const Dashboard = () => {
   }, [fetchData]);
 
   // Derived stats
-  const mostCommon = stats.length > 0
-    ? stats.reduce((a, b) => (a.count > b.count ? a : b))
-    : null;
+  const mostCommon = pickMostCommon(stats);
   const avgConf = failures.length > 0
     ? failures.reduce((acc, f) => acc + (f.confidence ?? 0), 0) / failures.length
     : 0;
@@ -169,7 +167,7 @@ const Dashboard = () => {
                       <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>{f.category} · {f.model_used}</div>
                     </div>
                     <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', flexShrink: 0 }}>
-                      {Math.round((Date.now() - new Date(f.timestamp).getTime()) / 60000)}m ago
+                      {timeAgo(f.timestamp)}
                     </span>
                   </div>
                 ))}

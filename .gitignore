@@ -28,8 +28,9 @@ wheels/
 pip-wheel-metadata/
 share/python-wheels/
 .installed.cfg
-lib/
-lib64/
+# Root-level only, so frontend/src/lib/ is not ignored
+/lib/
+/lib64/
 MANIFEST
 
 # Virtual environments
@@ -121,6 +122,9 @@ desktop.ini
 *.log
 logs/
 log/
+# Sample CI logs are test fixtures, not runtime logs
+!tests/sample_logs/*.log
+!tests/eval/logs/*.log
 
 # =============================================================================
 # Misc
@@ -129,3 +133,11 @@ log/
 *.tmp
 *.temp
 .cache/
+
+# Personal notes, never pushed
+interview-prep.md
+
+# Local-only config
+.claude/
+.env.local
+.env.*.local

@@ -1,0 +1,15 @@
+Collecting pydantic==2.0.0
+  Downloading pydantic-2.0.0-py3-none-any.whl (359 kB)
+Collecting fastapi==0.90.0
+  Downloading fastapi-0.90.0-py3-none-any.whl (56 kB)
+ERROR: Cannot install -r requirements.txt (line 1) and -r requirements.txt (line 2) because these package versions have conflicting dependencies.
+
+The conflict is caused by:
+    The user requested pydantic==2.0.0
+    fastapi 0.90.0 depends on pydantic!=1.7, !=1.7.1, !=1.7.2, !=1.7.3, !=1.8, !=1.8.1, <2.0.0 and >=1.6.2
+
+To fix this you could try to:
+1. loosen the range of package versions you've specified
+2. remove package versions to allow pip attempt to solve the dependency conflict
+
+ERROR: ResolutionImpossible

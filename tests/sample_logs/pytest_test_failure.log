@@ -1,0 +1,35 @@
+============================= test session starts ==============================
+platform linux -- Python 3.10.12, pytest-7.4.0, pluggy-1.2.0
+rootdir: /workspace/my-python-app
+plugins: anyio-3.7.1, asyncio-0.21.1
+collected 15 items
+
+tests/test_auth.py ......                                                [ 40%]
+tests/test_api.py ....F....                                              [ 93%]
+tests/test_utils.py .                                                    [100%]
+
+=================================== FAILURES ===================================
+___________________________ test_user_login_success ____________________________
+
+client = <httpx.AsyncClient object at 0x7f8c12345678>
+db_session = <sqlalchemy.ext.asyncio.session.AsyncSession object at 0x7f8c12345679>
+
+    @pytest.mark.asyncio
+    async def test_user_login_success(client, db_session):
+        # Arrange
+        user = User(username="testuser", password_hash="hash")
+        db_session.add(user)
+        await db_session.commit()
+    
+        # Act
+        response = await client.post("/login", json={"username": "testuser", "password": "password"})
+    
+        # Assert
+>       assert response.status_code == 200
+E       assert 401 == 200
+E        +  where 401 = <Response [401 Unauthorized]>.status_code
+
+tests/test_api.py:45: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_api.py::test_user_login_success - assert 401 == 200
+========================= 1 failed, 14 passed in 2.34s =========================

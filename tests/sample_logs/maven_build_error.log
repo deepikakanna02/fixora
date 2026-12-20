@@ -1,0 +1,40 @@
+[INFO] Scanning for projects...
+[INFO] ------------------------------------------------------------------------
+[INFO] Building my-java-app 1.0.0
+[INFO] ------------------------------------------------------------------------
+[INFO] 
+[INFO] --- maven-resources-plugin:3.0.2:resources (default-resources) @ my-java-app ---
+[INFO] Using 'UTF-8' encoding to copy filtered resources.
+[INFO] Copying 1 resource
+[INFO] 
+[INFO] --- maven-compiler-plugin:3.8.1:compile (default-compile) @ my-java-app ---
+[INFO] Changes detected - recompiling the module!
+[INFO] Compiling 5 source files to /app/target/classes
+[INFO] ------------------------------------------------------------------------
+[ERROR] COMPILATION ERROR : 
+[INFO] ------------------------------------------------------------------------
+[ERROR] /app/src/main/java/com/example/MyService.java:[22,35] cannot find symbol
+  symbol:   class MissingDependency
+  location: class com.example.MyService
+[ERROR] /app/src/main/java/com/example/MyService.java:[23,40] cannot find symbol
+  symbol:   method someMethodDoesNotExist()
+  location: variable service of type com.example.MyService
+[INFO] 2 errors 
+[INFO] ------------------------------------------------------------------------
+[INFO] ------------------------------------------------------------------------
+[ERROR] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  3.141 s
+[INFO] Finished at: 2026-09-04T12:00:00Z
+[INFO] ------------------------------------------------------------------------
+[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.8.1:compile (default-compile) on project my-java-app: Compilation failure: Compilation failure: 
+[ERROR] /app/src/main/java/com/example/MyService.java:[22,35] cannot find symbol
+[ERROR]   symbol:   class MissingDependency
+[ERROR]   location: class com.example.MyService
+[ERROR] /app/src/main/java/com/example/MyService.java:[23,40] cannot find symbol
+[ERROR]   symbol:   method someMethodDoesNotExist()
+[ERROR]   location: variable service of type com.example.MyService
+[ERROR] -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.

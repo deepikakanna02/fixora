@@ -30,7 +30,7 @@ const StatsCards = ({ total, mostCommon, avgConfidence, recentCount, monthlyCost
       />
       <StatCard 
         title="Most Common Issue" 
-        value={(mostCommon && mostCommon.name) || 'None'} 
+        value={mostCommon ? mostCommon.category.replace(/_/g, ' ') : 'None'} 
         subtitle={mostCommon ? `${mostCommon.count} occurrences` : ''}
         color="var(--color-build-error)"
         delay="0.1s"

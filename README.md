@@ -13,7 +13,7 @@
 |---|---|
 | **AI Classification** | Claude (Haiku → Sonnet tiered routing) classifies failures into 10 categories |
 | **Structured Output** | Anthropic tool-use / JSON schema — no fragile regex parsing |
-| **Few-shot Prompting** | 3 labeled examples + chain-of-thought reasoning via LangChain |
+| **Few-shot Prompting** | 3 labeled examples; output enforced with structured outputs |
 | **RAG Context** | ChromaDB retrieves top-3 similar past failures before each LLM call |
 | **Cost Tracking** | Token usage and USD cost logged per request in the DB |
 | **Async Queue** | Celery + Redis for non-blocking processing of large logs |
@@ -168,8 +168,8 @@ Copy `.env.example` to `.env` and configure:
 
 | Variable | Default | Description |
 |---|---|---|
-| `CLAUDE_FAST_MODEL` | `claude-3-haiku-20240307` | First-pass model (cheap/fast) |
-| `CLAUDE_STRONG_MODEL` | `claude-3-5-sonnet-20241022` | Deep-dive model (high confidence) |
+| `CLAUDE_FAST_MODEL` | `claude-haiku-5-5` | First-pass model (cheap/fast) |
+| `CLAUDE_STRONG_MODEL` | `claude-sonnet-5-5` | Deep-dive model (high confidence) |
 | `CONFIDENCE_THRESHOLD` | `0.7` | Upgrade to strong model if below this |
 | `REDIS_URL` | `redis://localhost:6379/0` | Celery broker |
 | `CELERY_ENABLED` | `true` | Set `false` to run inline (no Redis) |
@@ -219,14 +219,13 @@ post {
 ## 🧪 Running Tests
 
 ```bash
-# Run the full test suite
-pytest tests/ -v --cov=app --cov-report=term-missing
+pip install -r requirements-dev.txt
 
-# Run only unit tests (no API calls)
-pytest tests/test_log_processor.py tests/test_llm_client.py -v
+# Run the full test suite (Claude is mocked, no API key needed)
+pytest -v --cov=app --cov-report=term-missing
 
 # Run the eval harness (mock classifier, no API key needed)
-python tests/eval_set.py --mock --verbose
+python -m tests.eval_set --mock
 ```
 
 ---
@@ -279,13 +278,13 @@ The `status` field progresses: `pending → processing → completed | failed`.
 ```
 Log Input
     │
-    ├─► Claude Haiku (fast, cheap: $0.25/1M input tokens)
+    ├─► Claude Haiku 5.5 (fast, cheap: $0.10/1M input tokens)
     │       │
     │   confidence ≥ 0.7 ──► Return result ✓
     │       │
     │   confidence < 0.7
     │       │
-    └─► Claude Sonnet (strong: $3.00/1M input tokens)
+    └─► Claude Sonnet 5.5 (strong: $2.00/1M input tokens)
             │
         Return result ✓
 ```
@@ -367,7 +366,7 @@ llm-devops-assistant/
 │   ├── models.py         # SQLAlchemy ORM + Pydantic schemas
 │   ├── db.py             # Async SQLAlchemy engine (PG or SQLite)
 │   ├── log_processor.py  # Log cleaning, key-line extraction, truncation
-│   ├── prompts.py        # LangChain few-shot prompt + build_prompt()
+│   ├── prompts.py        # few-shot prompt + build_prompt()
 │   ├── llm_client.py     # Claude API calls, tiered routing, retry logic
 │   ├── retrieval.py      # ChromaDB RAG client
 │   ├── notifier.py       # Slack Block Kit + Jenkins REST API

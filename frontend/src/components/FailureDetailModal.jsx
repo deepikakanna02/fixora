@@ -46,11 +46,11 @@ const FailureDetailModal = ({ failure, onClose }) => {
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ color: 'var(--text-secondary)' }}>Confidence</span>
-                  <ConfidenceBadge score={failure.confidence_score} />
+                  <ConfidenceBadge score={failure.confidence} />
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ color: 'var(--text-secondary)' }}>Cost</span>
-                  <span className="mono" style={{ color: '#10b981' }}>${failure.cost?.toFixed(4) || '0.0000'}</span>
+                  <span className="mono" style={{ color: '#10b981' }}>${(failure.estimated_cost_usd ?? 0).toFixed(5)}</span>
                 </div>
               </div>
             </div>

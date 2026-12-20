@@ -10,22 +10,7 @@ import {
   Cell
 } from 'recharts';
 
-const COLORS = {
-  BUILD_ERROR: 'var(--color-build-error, #ef4444)',
-  TEST_FAILURE: 'var(--color-test-failure, #f59e0b)',
-  DEPENDENCY_ERROR: 'var(--color-dependency-error, #8b5cf6)',
-  INFRASTRUCTURE: 'var(--color-infra-error, #06b6d4)',
-  UNKNOWN: 'var(--color-unknown, #94a3b8)'
-};
-
-const normalizeCategory = (value) => {
-  const category = String(value ?? 'UNKNOWN')
-    .trim()
-    .toUpperCase()
-    .replace(/[\s-]+/g, '_');
-
-  return COLORS[category] ? category : 'UNKNOWN';
-};
+import { CATEGORY_COLORS as COLORS, normalizeCategory } from '../lib/categories';
 
 const CustomTooltip = ({ active, payload }) => {
   if (!active || !payload?.length) return null;
