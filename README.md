@@ -1,414 +1,229 @@
-<<<<<<< HEAD
-# 🤖 LLM-Powered DevOps Assistant for CI/CD Failure Analysis
+# fixora
 
-> Automatically classify Jenkins build failures with Claude AI, post rich Slack alerts, and explore failure history through a React dashboard — all in one self-hosted service.
+**Reads a failed CI log, finds the lines that matter, and asks Claude for the root cause, a fix and how sure it is.**
+Works with Jenkins, GitHub Actions and Docker builds. A FastAPI service runs the analysis; a React dashboard shows every failure, its trend and what the model calls cost.
 
-![Architecture](docs/architecture.png)
+[![CI](https://github.com/deepikakanna02/fixora/actions/workflows/ci.yml/badge.svg)](https://github.com/deepikakanna02/fixora/actions/workflows/ci.yml)
+![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.168-009688)
+![React 18](https://img.shields.io/badge/React-18-61DAFB)
+![Claude](https://img.shields.io/badge/Claude-Haiku%205.5%20%E2%86%92%20Sonnet%205.5-D97757)
+
+**Live demo:** [fixora-topaz-five.vercel.app](https://fixora-topaz-five.vercel.app) (dashboard on demo data) ·
+**API:** [fixora-api-2b4k.onrender.com/docs](https://fixora-api-2b4k.onrender.com/docs) (free plan: the first request after idle takes ~35 s)
+
+![Dashboard: KPI cards, 3D failures-by-category and daily-failures charts over an interactive map background](docs/screenshots/dashboard.png)
 
 ---
 
-## ✨ Features
+## What it does
 
-| Feature | Details |
+- **Diagnoses a failure in seconds.** POST a log (or a URL to one, or let GitHub send a webhook). fixora cleans the log, picks the lines that explain the failure, and asks Claude Haiku 5.5 for a category, root cause, fix and confidence. Below 70% confidence it asks Claude Sonnet 5.5 instead.
+- **Shows its evidence.** Every diagnosis lists the exact log lines it relied on, so you can check it in seconds instead of trusting it.
+- **Notices repeats.** Each failure gets a fingerprint of its primary error line. The dashboard groups repeats ("seen 15 times in 5 jobs"), and an identical log is answered from cache without another model call.
+- **Tracks what the model costs.** Every Claude request is logged with its latency, tokens, cost, retries and fallbacks.
+
+| Analysing a log | A stored diagnosis |
 |---|---|
-| **AI Classification** | Claude (Haiku → Sonnet tiered routing) classifies failures into 10 categories |
-| **Structured Output** | Anthropic tool-use / JSON schema — no fragile regex parsing |
-| **Few-shot Prompting** | 3 labeled examples; output enforced with structured outputs |
-| **RAG Context** | ChromaDB retrieves top-3 similar past failures before each LLM call |
-| **Cost Tracking** | Token usage and USD cost logged per request in the DB |
-| **Async Queue** | Celery + Redis for non-blocking processing of large logs |
-| **Slack Alerts** | Rich Block Kit messages with category, root cause, suggested fix |
-| **Jenkins Comments** | Posts analysis summary as a build description via REST API |
-| **React Dashboard** | Vite + React table + recharts bar chart + area trend chart |
-| **SQLite fallback** | Works out of the box locally — no Postgres required |
-| **🆕 WebSocket Live Feed** | Dashboard gets instant push when analysis completes (no polling) |
-| **🆕 Failure Deduplication** | SHA-256 log hashing — skips LLM if same failure seen in last 24h |
-| **🆕 Trend Chart** | 30-day area chart showing daily failure spikes |
-| **🆕 Auto-Retry** | Automatically rebuilds Jenkins jobs for `NETWORK_TIMEOUT` at high confidence |
-| **🆕 Cost Widget + Toasts** | Monthly spend card + slide-in toast pop-up on new analysis |
+| ![Analyse dialog showing the three pipeline stages, the category, root cause, fix and the highlighted evidence lines](docs/screenshots/analyze-dialog.png) | ![Failure detail: root cause, suggested fix, recurrence banner, confidence, model, tokens, cost and the evidence line](docs/screenshots/failure-detail.png) |
+
+![Model performance panel: time and cost per analysis, failed calls, cache hit rate, and per-model calls, latency, tokens and cost, above the failure history table](docs/screenshots/model-performance.png)
 
 ---
 
-## 🏗️ Architecture
+## Architecture
 
+```mermaid
+flowchart TB
+    JK["Jenkins<br/>post-build step"] --> API
+    GH["GitHub Actions<br/>webhook or poller"] --> API
+    UI1["Dashboard<br/>paste or upload"] --> API
+    API["FastAPI<br/>rate limit · size cap<br/>202 at once"]
+    API -- "Celery on" --> RD[("Redis")] --> WK["Celery worker"]
+    API -- "Celery off<br/>or Redis down" --> BG["In-process task"]
+    WK --> P
+    BG --> P
+
+    subgraph P["Analysis pipeline · app/pipeline.py"]
+        direction LR
+        S1["1 Fetch log<br/>public hosts only"] --> S2["2 Clean, fingerprint,<br/>pick evidence"]
+        S2 --> S3{"3 Same log<br/>seen recently?"}
+        S3 -- no --> S4["4 Similar past<br/>failures, ChromaDB"]
+        S4 --> S5["5 Claude Haiku 5.5;<br/>Sonnet 5.5 if<br/>confidence < 0.7"]
+        S5 --> S6["6 Save analysis<br/>and every<br/>model call"]
+        S3 -- "yes: reuse" --> S6
+    end
+
+    P --> DB[("PostgreSQL<br/>or SQLite")]
+    P --> WS["WebSocket push"] --> UI2["React dashboard"]
+    P --> NT["Slack message,<br/>Jenkins build note"]
 ```
-Jenkins Pipeline
-     │ POST /analyze-failure
-     ▼
-FastAPI (port 8000)
-     │
-     ├── Celery Worker (Redis broker)   ← async for large logs
-     │        │
-     │   LogProcessor                  ← strip noise, truncate
-     │        │
-     │   RetrievalClient (ChromaDB)    ← top-3 similar failures
-     │        │
-     │   LLMClient (Claude)            ← Haiku → Sonnet if confidence < 0.7
-     │        │
-     │   PostgreSQL / SQLite            ← persist FailureRecord
-     │        │
-     │   Slack / Jenkins               ← notifications
-     │
-     └── GET /failures → React Dashboard (port 5173)
-```
+
+**Request path.** `POST /analyze-failure` validates the input, stores a `pending` record and returns `202` with its id at once. The analysis runs on a Celery worker when Redis is available, or in-process otherwise, so a single container works with no broker. When it finishes, the dashboard is pushed the result over a WebSocket.
+
+**Pipeline.** One module ([`app/pipeline.py`](app/pipeline.py)) is shared by both paths:
+
+1. **Fetch** the log if only a URL was sent. [`safe_fetch.py`](app/safe_fetch.py) refuses private, link-local and metadata addresses, follows no redirects and caps the size.
+2. **Clean** it: strip timestamps, ANSI codes and pipeline noise, keep the end of the log and the error regions, and cap it at ~16k characters. Fingerprint the primary error line. Pick keyword evidence, so even a failed model call leaves a record that groups with its repeats.
+3. **Reuse** a recent analysis of the same cleaned log. Identical logs arriving together are analysed once.
+4. **Retrieve** similar past failures for context (ChromaDB; `CHROMA_ENABLED=false` turns it off).
+5. **Ask Claude** with a cached system prompt and few-shot examples. It must answer in a fixed JSON shape and cite evidence lines. Lines it cites that are not in the log are dropped. On a timeout, rate limit or overload it retries with backoff inside a time budget, then falls back to the stronger model.
+6. **Save** the analysis and one row per model request (`llm_calls`), push it to the dashboard, and post to Slack and the Jenkins build if configured.
 
 ---
 
-## 🚀 Quick Start (Local, No Docker)
+## Measured results
 
-### Prerequisites
-- Python 3.12+
-- Node.js 20+ (for the dashboard)
+Numbers are from this repository's tests, eval and CI, not estimates, unless marked.
 
-### 1. Clone and configure
+| Area | Result |
+|---|---|
+| Eval set | 40 labelled CI logs: 6 sample logs, 1 real GitHub Actions failure, 33 written in each tool's real output format, 6 of them deliberately misleading ([`evals/`](evals/README.md)) |
+| Keyword baseline on that set | Category 85% (34/34 standard, 0/6 hard). Evidence cites the key line in 95%. The key line survives cleaning in 100% |
+| Prompt size and cost | ~1,535 tokens per analysis; about **$0.0003** per analysis on Haiku 5.5 (estimate from token counts) |
+| Backend tests | **224** tests, **84%** line coverage, enforced at 82% in CI, plus `ruff` lint |
+| Frontend tests | **70** Vitest tests |
+| Lighthouse (mobile) | Performance 94, accessibility 100, best practices 96, SEO 91; TBT 0 ms, CLS 0 |
+| Lighthouse (desktop) | Performance 100, accessibility 100; LCP 0.7 s |
+| Dashboard bundle | Entry JS 138 KB → **64 KB** gzip after code-splitting and replacing axios |
+| Health check | Database probe 1–5 ms; every dependency check is time-boxed at 2 s |
+| Images | API 954 MB (Python, ChromaDB), dashboard 75 MB (nginx). Both run as non-root |
+| Bugs fixed in the audit | Every real analysis crashed on a prompt-template bug and was stored as "UNKNOWN 0%"; with Redis down a request hung ~110 s, now ~4 s with an in-process fallback; the test suite took 236 s, then 6 s |
 
-```bash
-git clone https://github.com/your-org/llm-devops-assistant.git
-cd llm-devops-assistant
-cp .env.example .env
-```
+The live eval against Claude (`python -m evals.run --mode live`) costs about $0.05 for the 40 cases; its results are not in this table yet.
 
-Edit `.env` and fill in at minimum:
+---
 
-```env
-ANTHROPIC_API_KEY=sk-ant-...       # Required for LLM calls
-SQLITE_FALLBACK=true               # Use SQLite locally (no Postgres needed)
-CELERY_ENABLED=false               # Run inline (no Redis needed)
-CHROMA_ENABLED=true                # Enable RAG (uses local ./chroma_data dir)
-```
+## Tech stack
 
-### 2. Install backend dependencies
+| Layer | What and why |
+|---|---|
+| API | **FastAPI** with async **SQLAlchemy 2**; Pydantic v2 validation; pure ASGI middleware for request ids, rate limits and body caps |
+| LLM | **Anthropic Python SDK**: Claude Haiku 5.5 first, Sonnet 5.5 when confidence < 0.7 or as a fallback; prompt caching; JSON output with cited evidence |
+| Jobs | **Celery + Redis** when available, in-process background tasks when not |
+| Storage | **PostgreSQL** (asyncpg) in production, **SQLite** for one-container deploys and tests; **ChromaDB** for optional similar-failure retrieval |
+| Dashboard | **React 18 + Vite**, hand-written canvas 3D charts and map, **GSAP** and **Lenis** for motion; no UI kit |
+| Integrations | Jenkins (sample `Jenkinsfile`, build notes, auto-retry), GitHub Actions (webhook, on-demand sync, poller), Slack |
+| Delivery | Docker (multi-stage, non-root), Docker Compose, **GitHub Actions** CI, Render (API) and Vercel (dashboard), **Terraform** for AWS EC2 |
+| Quality | pytest + coverage, Vitest, ruff, a 40-case eval that gates CI, Docker smoke test, `terraform validate` |
 
-```bash
-pip install -r requirements.txt
-```
+---
 
-### 3. Start the API
+## Run it
 
-```bash
-uvicorn app.main:app --reload --port 8000
-```
-
-### 4. Seed demo data
-
-```bash
-python scripts/seed_db.py
-```
-
-### 5. Test with curl
-
-```bash
-curl -X POST http://localhost:8000/analyze-failure \
-  -H "Content-Type: application/json" \
-  -d '{
-    "job_name": "my-service/main",
-    "build_number": 101,
-    "log_content": "[ERROR] COMPILATION ERROR\n[ERROR] /src/Service.java:[42,8] error: cannot find symbol\n  symbol: class UserRepository\nBUILD FAILURE"
-  }'
-```
-
-### 6. Start the dashboard
+### Dashboard only, on demo data (no backend, no key)
 
 ```bash
 cd frontend
-npm install
-npm run dev
-# Open http://localhost:5173
+npm ci
+VITE_DEMO=true npm run dev        # http://localhost:5173
 ```
 
----
-
-## 🐳 Docker Compose (Full Stack)
-
-The easiest way to run everything together:
+### API and dashboard on your machine
 
 ```bash
-cp .env.example .env
-# Fill in ANTHROPIC_API_KEY at minimum
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env              # set ANTHROPIC_API_KEY; SQLite and in-process analysis need no other services
+uvicorn app.main:app --reload     # http://localhost:8000/docs
 
-docker-compose up --build
+cd frontend && npm ci && npm run dev
 ```
 
-This starts:
-| Service | URL |
-|---|---|
-| FastAPI API | http://localhost:8000 |
-| API Docs (Swagger) | http://localhost:8000/docs |
-| React Dashboard | http://localhost:5173 |
-| PostgreSQL | localhost:5432 |
-| Redis | localhost:6379 |
-
-Seed the demo data inside the container:
+Send it a failure:
 
 ```bash
-docker-compose exec api python scripts/seed_db.py
+curl -X POST localhost:8000/analyze-failure \
+  -H 'Content-Type: application/json' \
+  -d '{"job_name": "web/checkout", "build_number": 42,
+       "log_content": "npm ERR! code ERESOLVE\nnpm ERR! peer react@\"^17.0.0\" from react-router-dom@5.3.4"}'
 ```
 
----
-
-## 🔑 Required API Keys & Environment Variables
-
-Copy `.env.example` to `.env` and configure:
-
-### Must-have
-
-| Variable | Description | Example |
-|---|---|---|
-| `ANTHROPIC_API_KEY` | Claude API key from console.anthropic.com | `sk-ant-api03-...` |
-
-### Recommended
-
-| Variable | Default | Description |
-|---|---|---|
-| `SLACK_BOT_TOKEN` | _(disabled)_ | `xoxb-...` — enables Slack notifications |
-| `SLACK_CHANNEL` | `#ci-alerts` | Channel to post failure alerts |
-| `DATABASE_URL` | SQLite | `postgresql+asyncpg://user:pass@host/db` |
-
-### Optional
-
-| Variable | Default | Description |
-|---|---|---|
-| `CLAUDE_FAST_MODEL` | `claude-haiku-5-5` | First-pass model (cheap/fast) |
-| `CLAUDE_STRONG_MODEL` | `claude-sonnet-5-5` | Deep-dive model (high confidence) |
-| `CONFIDENCE_THRESHOLD` | `0.7` | Upgrade to strong model if below this |
-| `REDIS_URL` | `redis://localhost:6379/0` | Celery broker |
-| `CELERY_ENABLED` | `true` | Set `false` to run inline (no Redis) |
-| `CHROMA_ENABLED` | `true` | Enable RAG over past failures |
-| `CHROMA_PERSIST_DIR` | `./chroma_data` | ChromaDB persistence directory |
-| `JENKINS_URL` | _(disabled)_ | Jenkins base URL for build comments |
-| `JENKINS_USER` | _(disabled)_ | Jenkins username |
-| `JENKINS_API_TOKEN` | _(disabled)_ | Jenkins API token |
-| `SQLITE_FALLBACK` | `true` | Use SQLite when DATABASE_URL not set |
-| `MAX_LOG_TOKENS` | `4000` | Max tokens sent to LLM (logs truncated) |
-
----
-
-## 🔌 Jenkins Integration
-
-Add the `jenkins/Jenkinsfile.sample` to your project and configure:
-
-1. **Add Jenkins Credential**: Create a `Secret text` credential named `devops-assistant-url` with value `http://your-api-host:8000`.
-
-2. **Install plugins**: Ensure `HTTP Request Plugin` is installed in Jenkins.
-
-3. **Wire your pipeline**: Add the `post { failure { } }` block to your `Jenkinsfile`:
-
-```groovy
-post {
-    failure {
-        script {
-            def consoleLog = currentBuild.rawBuild.getLog(500).join('\n')
-            httpRequest(
-                url: "${DEVOPS_ASSISTANT_URL}/analyze-failure",
-                httpMode: 'POST',
-                contentType: 'APPLICATION_JSON',
-                requestBody: groovy.json.JsonOutput.toJson([
-                    job_name    : env.JOB_NAME,
-                    build_number: env.BUILD_NUMBER.toInteger(),
-                    log_url     : env.BUILD_URL + 'consoleText',
-                    log_content : consoleLog
-                ])
-            )
-        }
-    }
-}
-```
-
----
-
-## 🧪 Running Tests
+### The full stack in Docker
 
 ```bash
-pip install -r requirements-dev.txt
-
-# Run the full test suite (Claude is mocked, no API key needed)
-pytest -v --cov=app --cov-report=term-missing
-
-# Run the eval harness (mock classifier, no API key needed)
-python -m tests.eval_set --mock
+cp .env.example .env              # set ANTHROPIC_API_KEY (and POSTGRES_PASSWORD beyond local use)
+docker compose up --build         # API :8000, dashboard :8080, worker, Postgres, Redis
 ```
+
+Deploying to Render and Vercel (free) or AWS EC2 with Terraform: see [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 ---
 
-## 📊 API Reference
+## API
 
-| Method | Path | Description |
+Interactive docs at `/docs`. Every error has the same shape: `{"detail", "code", "request_id"}`, and `request_id` matches the `X-Request-ID` header and the server's log lines.
+
+| Method | Path | Purpose |
 |---|---|---|
-| `POST` | `/analyze-failure` | Submit a failure log for analysis |
-| `GET` | `/failures` | List all records (paginated, filterable) |
-| `GET` | `/failures/{id}` | Get a single record |
-| `GET` | `/failures/stats/categories` | Aggregated counts by category |
-| `GET` | `/health` | Health check (DB, Redis, API key) |
-| `GET` | `/docs` | Swagger UI |
-
-### POST `/analyze-failure` payload
-
-```json
-{
-  "job_name": "backend-api/main",
-  "build_number": 142,
-  "log_url": "http://jenkins:8080/job/backend-api/142/consoleText",
-  "log_content": "...raw log text..."
-}
-```
-
-> Either `log_url` or `log_content` must be provided (or both).
-
-### Response (202 Accepted)
-
-```json
-{
-  "id": 1,
-  "job_name": "backend-api/main",
-  "build_number": 142,
-  "status": "pending",
-  "timestamp": "2024-09-04T08:00:00Z",
-  ...
-}
-```
-
-The `status` field progresses: `pending → processing → completed | failed`.
+| `POST` | `/analyze-failure` | Analyse a log sent as text or as a URL; returns `202` and the record id |
+| `POST` | `/analyze-failure/upload` | Same, from a log file (multipart, 5 MB) |
+| `GET` | `/failures` | History with filters (job, category, signature) and paging |
+| `GET` | `/failures/{id}` | One failure with its evidence, model calls and repeats |
+| `GET` | `/failures/stats/{cost,categories,trends,recurring}` | Dashboard aggregates |
+| `GET` | `/llm/stats`, `/llm/calls` | Model latency, tokens, cost, retries and fallbacks |
+| `GET POST DELETE` | `/github/repos…` | Connect repositories and import failed Actions jobs |
+| `POST` | `/webhooks/github` | GitHub `workflow_run` webhook (signature-checked) |
+| `GET` | `/health`, `/health/live` | Readiness with per-dependency status; liveness |
+| `WS` | `/ws` | Live analysis events for the dashboard |
 
 ---
 
-## 🤖 LLM Pipeline Details
+## Configuration
 
-### Tiered Routing
+All settings are environment variables; [`.env.example`](.env.example) lists every one with its default. The ones you are most likely to change:
 
-```
-Log Input
-    │
-    ├─► Claude Haiku 5.5 (fast, cheap: $0.10/1M input tokens)
-    │       │
-    │   confidence ≥ 0.7 ──► Return result ✓
-    │       │
-    │   confidence < 0.7
-    │       │
-    └─► Claude Sonnet 5.5 (strong: $2.00/1M input tokens)
-            │
-        Return result ✓
-```
-
-### Output Schema (validated by Pydantic)
-
-```json
-{
-  "category": "BUILD_ERROR",
-  "root_cause": "Maven compilation failed: UserRepository not found at Service.java:87",
-  "confidence": 0.96,
-  "suggested_fix": "Add missing import...",
-  "chain_of_thought": "Internal reasoning (debug only)"
-}
-```
-
-**Categories**: `BUILD_ERROR`, `TEST_FAILURE`, `DEPENDENCY_ERROR`, `NETWORK_TIMEOUT`, `OOM_KILL`, `DOCKER_ERROR`, `CONFIG_ERROR`, `LINT_ERROR`, `DEPLOY_ERROR`, `UNKNOWN`
-
-### RAG (Retrieval-Augmented Generation)
-
-Before each LLM call, the top-3 most similar past failure summaries are retrieved from ChromaDB and injected into the prompt as extra context. This improves classification accuracy for recurring patterns.
+| Variable | Default | Meaning |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | none | Required for analyses |
+| `CLAUDE_FAST_MODEL` / `CLAUDE_STRONG_MODEL` | `claude-haiku-5-5` / `claude-sonnet-5-5` | The two tiers |
+| `CONFIDENCE_THRESHOLD` | `0.7` | Below this the strong model is asked |
+| `DATABASE_URL` / `SQLITE_FALLBACK` | none / `true` | Set `SQLITE_FALLBACK=false` and a PostgreSQL URL for production; otherwise SQLite at `SQLITE_PATH` |
+| `CELERY_ENABLED` | `true` | `false` runs analyses in-process (if Redis is down they fall back to in-process anyway) |
+| `RATE_LIMIT_ANALYZE_PER_MINUTE` | `20` | Per client IP; other routes allow 300 |
+| `LOG_URL_ALLOWED_HOSTS` | none | Restrict log URLs to these hosts (e.g. your Jenkins) |
+| `LOG_FORMAT` | `json` | `text` for local reading |
 
 ---
 
-## 🌐 Deployment
-
-### Option A: Render (free tier)
-
-1. **Create a PostgreSQL database** on Render (free tier).
-2. **Create a new Web Service** pointing to this repo.
-   - Build command: `pip install -r requirements.txt`
-   - Start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-3. **Set environment variables** in the Render dashboard:
-   ```
-   ANTHROPIC_API_KEY=sk-ant-...
-   DATABASE_URL=postgresql+asyncpg://<render-db-url>
-   SQLITE_FALLBACK=false
-   CELERY_ENABLED=false       # No Redis on free tier
-   CHROMA_ENABLED=false       # No persistent disk on free tier
-   SLACK_BOT_TOKEN=xoxb-...
-   ```
-4. **Deploy** — Render will auto-deploy on every push to `main`.
-
-### Option B: AWS EC2 (free tier)
+## Tests and eval
 
 ```bash
-# On your EC2 instance (t2.micro, Amazon Linux 2023)
-sudo yum install -y docker
-sudo systemctl start docker
-sudo usermod -aG docker ec2-user
-
-# Pull and run
-git clone https://github.com/your-org/llm-devops-assistant.git
-cd llm-devops-assistant
-cp .env.example .env
-nano .env  # Fill in your secrets
-
-docker-compose up -d
-
-# Configure EC2 security group to open ports 8000 and 5173
+pytest --cov=app                          # 224 tests
+ruff check .
+cd frontend && npx vitest run             # 70 tests
+python -m evals.run --mode heuristic      # free keyword baseline, runs in CI
+python -m evals.run --mode live --yes     # real Claude calls, about $0.05
 ```
 
-**Required secrets on EC2** (set in `.env`):
-- `ANTHROPIC_API_KEY` — from console.anthropic.com
-- `DATABASE_URL` — points to RDS or local Postgres
-- `SLACK_BOT_TOKEN` — from api.slack.com/apps
-- `JENKINS_URL`, `JENKINS_USER`, `JENKINS_API_TOKEN` — from your Jenkins instance
-
-> **Security note**: Never commit `.env` to Git. Use AWS Secrets Manager or EC2 instance profile for production.
+CI runs on every pull request. It lints, runs the backend tests with the coverage floor, runs the eval with minimum scores, builds and tests the dashboard, builds both Docker images and smoke-tests them, and validates the Terraform. Merges to `main` publish the API image to GHCR.
 
 ---
 
-## 📁 Project Structure
+## Project layout
 
 ```
-llm-devops-assistant/
-├── app/
-│   ├── main.py           # FastAPI app + all endpoints
-│   ├── models.py         # SQLAlchemy ORM + Pydantic schemas
-│   ├── db.py             # Async SQLAlchemy engine (PG or SQLite)
-│   ├── log_processor.py  # Log cleaning, key-line extraction, truncation
-│   ├── prompts.py        # few-shot prompt + build_prompt()
-│   ├── llm_client.py     # Claude API calls, tiered routing, retry logic
-│   ├── retrieval.py      # ChromaDB RAG client
-│   ├── notifier.py       # Slack Block Kit + Jenkins REST API
-│   ├── tasks.py          # Celery task (full pipeline)
-│   └── celery_app.py     # Celery configuration
-├── frontend/             # Vite + React dashboard
-│   └── src/
-│       ├── pages/Dashboard.jsx
-│       └── components/   # Table, Chart, Stats, Modal, etc.
-├── tests/
-│   ├── conftest.py
-│   ├── test_log_processor.py
-│   ├── test_llm_client.py
-│   ├── test_api.py
-│   ├── eval_set.py       # Classification accuracy evaluation
-│   └── sample_logs/      # 6 realistic sample log files
-├── scripts/
-│   └── seed_db.py        # Seed 10 synthetic demo records
-├── jenkins/
-│   └── Jenkinsfile.sample
-├── .github/workflows/
-│   └── ci.yml            # Test + Docker build on every push
-├── Dockerfile
-├── docker-compose.yml
-├── requirements.txt
-└── .env.example
+app/              FastAPI service
+  routes/         analysis, failures, github, llm endpoints
+  pipeline.py     the analysis flow shared by the worker and in-process paths
+  llm_client.py   tiered Claude client: retries, deadline, fallback, call log
+  evidence.py     picks and verifies the lines a diagnosis relies on
+  log_processor.py, deduplicator.py, retrieval.py, safe_fetch.py
+  middleware.py, ratelimit.py, errors.py, health.py, logging_setup.py
+evals/            40-case eval set, runner and results
+frontend/         React dashboard (Vite)
+infra/terraform/  AWS EC2 deployment
+jenkins/          sample Jenkinsfile
+tests/            pytest suite and sample logs
+docs/             deployment guide, screenshots, project notes
 ```
 
 ---
 
-## 🤝 Contributing
+## Limitations
 
-1. Fork the repo
-2. Create a feature branch
-3. Add tests for any new functionality
-4. Open a PR — CI will run automatically via GitHub Actions
-
----
-
-## 📄 License
-
-MIT License. See [LICENSE](LICENSE) for details.
-=======
-# fixora
->>>>>>> 463edabfe616cbbd3729040916a5dff77257c671
+- The eval set is small and mostly reconstructed, and the keyword markers were tuned on it, so the 95% evidence figure flatters the baseline. The six hard cases are there to show where keywords fail.
+- The hosted demo runs on Render's free plan: it sleeps when idle, and its SQLite file is reset on every redeploy. No model key is configured on it, so analyses sent to it fail with a clear error.
+- Deduplication and the "analyse once" lock work per process; two Celery workers can still both call the model for the same log.
+- The log-URL check resolves the host before fetching, but a DNS answer that changes between the check and the request (DNS rebinding) is not caught; `LOG_URL_ALLOWED_HOSTS` closes that.
+- Rate limits are held in memory, so each API instance counts separately.
