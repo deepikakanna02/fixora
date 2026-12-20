@@ -27,7 +27,42 @@ async def get_db():
         yield session
 
 
+def _add_missing_columns(sync_conn) -> list[str]:
+    """
+    Additive schema migration: create_all() makes new tables but never adds
+    columns to an existing one, so a database created by an older version
+    would fail on the first query. Every column added since is nullable or
+    has a default, so ALTER TABLE ... ADD COLUMN is safe on SQLite and Postgres.
+    """
+    from sqlalchemy import inspect
+
+    inspector = inspect(sync_conn)
+    added = []
+    for table in Base.metadata.sorted_tables:
+        if not inspector.has_table(table.name):
+            continue
+        existing = {c["name"] for c in inspector.get_columns(table.name)}
+        for column in table.columns:
+            if column.name in existing:
+                continue
+            col_type = column.type.compile(dialect=sync_conn.dialect)
+            default = ""
+            if column.default is not None and getattr(column.default, "is_scalar", False):
+                value = column.default.arg
+                default = f" DEFAULT {int(value) if isinstance(value, bool) else repr(value)}"
+            sync_conn.exec_driver_sql(f'ALTER TABLE {table.name} ADD COLUMN "{column.name}" {col_type}{default}')
+            added.append(f"{table.name}.{column.name}")
+        for index in table.indexes:
+            index.create(sync_conn, checkfirst=True)
+    return added
+
+
 async def init_db():
-    """Create all tables on startup (idempotent)."""
+    """Create tables and add any columns introduced since the database was made (idempotent)."""
+    import logging
+
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        added = await conn.run_sync(_add_missing_columns)
+    if added:
+        logging.getLogger(__name__).info("Added columns: %s", ", ".join(added))

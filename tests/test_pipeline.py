@@ -1,4 +1,5 @@
 """End-to-end tests of app.pipeline.run_analysis with Claude mocked out."""
+import json
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -86,3 +87,55 @@ def test_celery_task_disposes_engine_pool():
         tasks.analyze_failure_task.run(2, "log", "job", 2, None)
     assert run.await_count == 2
     assert engine.dispose.await_count == 2
+
+
+async def test_pipeline_stores_grounded_evidence_and_signature(session_factory, pipeline_env, sample_log):
+    # The model cites line 6 (the real error) and line 999 (does not exist).
+    pipeline_env.return_value[0].evidence_lines = [6, 999]
+    rid = await add_record(session_factory)
+    await run_analysis(rid, sample_log, "api/main", 1)
+
+    record = await get_record(session_factory, rid)
+    evidence = json.loads(record.evidence)
+    assert [e["line"] for e in evidence] == [6]
+    assert "cannot find symbol" in evidence[0]["text"]
+    assert record.signature and len(record.signature) == 16
+    assert "cannot find symbol" in record.signature_text
+
+
+async def test_pipeline_falls_back_to_keyword_evidence(session_factory, pipeline_env, sample_log):
+    pipeline_env.return_value[0].evidence_lines = []
+    rid = await add_record(session_factory)
+    await run_analysis(rid, sample_log, "api/main", 1)
+    evidence = json.loads((await get_record(session_factory, rid)).evidence)
+    assert evidence and all("error" in e["text"].lower() for e in evidence)
+
+
+async def test_failed_llm_call_still_groups_by_signature(session_factory, pipeline_env, sample_log):
+    pipeline_env.side_effect = LLMAnalysisError("timeout")
+    rid = await add_record(session_factory)
+    await run_analysis(rid, sample_log, "api/main", 1)
+    record = await get_record(session_factory, rid)
+    assert record.status == "failed"
+    assert record.signature and json.loads(record.evidence)
+
+
+async def test_duplicate_copies_evidence(session_factory, pipeline_env, sample_log):
+    pipeline_env.return_value[0].evidence_lines = [6]
+    first = await add_record(session_factory, build_number=1)
+    second = await add_record(session_factory, build_number=2)
+    await run_analysis(first, sample_log, "api/main", 1)
+    await run_analysis(second, sample_log, "api/main", 2)
+    a, b = await get_record(session_factory, first), await get_record(session_factory, second)
+    assert b.is_duplicate and b.evidence == a.evidence and b.signature == a.signature
+
+
+async def test_failed_analysis_is_broadcast(session_factory, pipeline_env, sample_log):
+    pipeline_env.side_effect = LLMAnalysisError("401 Invalid bearer token")
+    rid = await add_record(session_factory)
+    with patch("app.pipeline._broadcast", new=AsyncMock()) as broadcast:
+        await run_analysis(rid, sample_log, "api/main", 7)
+    message = broadcast.await_args.args[0]
+    assert message["type"] == "analysis_failed"
+    assert message["record_id"] == rid and message["build_number"] == 7
+    assert "401" in message["error"]

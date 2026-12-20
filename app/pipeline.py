@@ -7,10 +7,12 @@ copies that had drifted: the Celery copy skipped deduplication and log hashes.
 
 Flow:
   1. Fetch the log from log_url if no content was sent
-  2. Clean / extract / truncate it (LogProcessor)
+  2. Clean / extract / truncate it (LogProcessor), fingerprint the primary
+     error line and pick keyword evidence (so even a failed LLM call leaves
+     a record that groups with its repeats)
   3. Reuse a recent identical analysis if one exists (dedup)
   4. Retrieve similar past failures (ChromaDB, optional)
-  5. Call Claude (tiered)
+  5. Call Claude (tiered); keep only the evidence lines it cites that exist
   6. Persist, broadcast over WebSocket, index for RAG, notify
 On any error the record is marked `failed` with the error message.
 """
@@ -22,6 +24,7 @@ from typing import Optional
 import httpx
 
 from app.db import async_session_maker
+from app.evidence import failure_signature, ground_evidence, keyword_evidence
 from app.deduplicator import compute_log_hash, copy_cached_analysis, find_cached_result
 from app.llm_client import LLMClient
 from app.log_processor import LogProcessor
@@ -31,6 +34,10 @@ from app.retrieval import get_retrieval_client
 from app.ws_manager import manager
 
 logger = logging.getLogger(__name__)
+
+# The cleaned log is capped at ~16k chars by LogProcessor; keep all of it so
+# the UI can show context around every evidence line.
+SNIPPET_CHARS = 20_000
 
 
 async def _broadcast(message: dict) -> None:
@@ -69,6 +76,8 @@ async def run_analysis(
 
         cleaned = LogProcessor.process(log_content or "")
         log_hash = compute_log_hash(cleaned)
+        signature, signature_text = failure_signature(cleaned)
+        fallback_evidence = keyword_evidence(cleaned)
 
         # Dedup: identical cleaned log analysed recently -> copy, no LLM call.
         async with async_session_maker() as session:
@@ -77,6 +86,10 @@ async def run_analysis(
                 logger.error("Record %s not found, skipping analysis", record_id)
                 return
             record.log_hash = log_hash
+            record.signature = signature
+            record.signature_text = signature_text
+            record.evidence = json.dumps(fallback_evidence)
+            record.cleaned_log_snippet = cleaned[:SNIPPET_CHARS]
             record.status = Status.PROCESSING.value
             cached = await find_cached_result(session, log_hash)
             if cached and cached.id != record_id:
@@ -122,7 +135,9 @@ async def run_analysis(
             record.prompt_tokens = p_tokens
             record.completion_tokens = c_tokens
             record.estimated_cost_usd = cost
-            record.cleaned_log_snippet = cleaned[:2000]
+            record.cleaned_log_snippet = cleaned[:SNIPPET_CHARS]
+            record.evidence = json.dumps(
+                ground_evidence(cleaned, analysis.evidence_lines) or fallback_evidence)
             record.similar_failures = similar_json
             record.error_message = None
             await session.commit()
@@ -152,6 +167,16 @@ async def run_analysis(
 
     except Exception as exc:
         logger.exception("Analysis failed for record %s", record_id)
-        await _mark_failed(record_id, f"{type(exc).__name__}: {exc}")
+        error = f"{type(exc).__name__}: {exc}"
+        await _mark_failed(record_id, error)
+        # Dashboards refresh on any message, so a failure shows up at once too.
+        await _broadcast({
+            "type": "analysis_failed",
+            "record_id": record_id,
+            "job_name": job_name,
+            "build_number": build_number,
+            "error": error[:300],
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        })
         if raise_on_error:
             raise

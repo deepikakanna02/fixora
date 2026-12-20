@@ -34,9 +34,16 @@ of the following categories:
   • DEPLOY_ERROR     – Deployment, rollout, or release pipeline failures
   • UNKNOWN          – Cannot determine the cause from the available log
 
+Each log line is prefixed with its line number ("  12 | ..."). In \
+evidence_lines, list the numbers of the 1-6 lines that show the root cause (the \
+first specific error, not summary lines like "BUILD FAILURE"). Cite only numbers \
+that appear in the log.
+
 Think through the problem step-by-step INTERNALLY, but output ONLY the final JSON \
 object – no markdown fences, no prose, no explanation outside the JSON.
 """
+
+from app.evidence import number_lines
 
 # ---------------------------------------------------------------------------
 # Few-shot examples  (human log → assistant JSON)
@@ -57,7 +64,7 @@ _FEW_SHOT: list[tuple[str, str]] = [
 [INFO] 2 errors
 [ERROR] BUILD FAILURE
 [INFO] Total time: 12.3 s""",
-        '{"category":"BUILD_ERROR","root_cause":"Maven compilation failed: UserRepository class not found at line 87 of UserService.java. The class may have been deleted, renamed, or its import is missing.","confidence":0.96,"suggested_fix":"1. Add \'import com.example.repository.UserRepository;\' to UserService.java.\\n2. Run \'mvn dependency:tree\' to verify the JPA repository dependency is on the classpath.\\n3. Ensure the UserRepository interface exists in the expected package."}',
+        '{"category":"BUILD_ERROR","root_cause":"Maven compilation failed: UserRepository class not found at line 87 of UserService.java. The class may have been deleted, renamed, or its import is missing.","confidence":0.96,"evidence_lines":[4,5,8],"suggested_fix":"1. Add \'import com.example.repository.UserRepository;\' to UserService.java.\\n2. Run \'mvn dependency:tree\' to verify the JPA repository dependency is on the classpath.\\n3. Ensure the UserRepository interface exists in the expected package."}',
     ),
     (
         # Example 2 – OOM_KILL
@@ -70,7 +77,7 @@ Killed
 npm ERR! Test failed.  See above for more details.
 npm ERR! A complete log of this run can be found in: /root/.npm/_logs/2024-01-15T10_23_45_123Z-debug-0.log
 Process exited with code 137""",
-        '{"category":"OOM_KILL","root_cause":"The Node.js test runner was killed by the OS OOM killer (exit code 137) because it exhausted the JavaScript heap. The default V8 heap limit is insufficient for the test suite.","confidence":0.94,"suggested_fix":"1. Add NODE_OPTIONS=\'--max-old-space-size=4096\' to the CI environment.\\n2. Split the test suite into smaller shards (jest --shard=1/4).\\n3. Increase the CI runner memory allocation to at least 4 GB."}',
+        '{"category":"OOM_KILL","root_cause":"The Node.js test runner was killed by the OS OOM killer (exit code 137) because it exhausted the JavaScript heap. The default V8 heap limit is insufficient for the test suite.","confidence":0.94,"evidence_lines":[2,5,8],"suggested_fix":"1. Add NODE_OPTIONS=\'--max-old-space-size=4096\' to the CI environment.\\n2. Split the test suite into smaller shards (jest --shard=1/4).\\n3. Increase the CI runner memory allocation to at least 4 GB."}',
     ),
     (
         # Example 3 – DEPENDENCY_ERROR
@@ -83,7 +90,7 @@ WARNING: You are using pip version 23.2.1; however, version 24.0 is available.
 ERROR: pip's dependency resolver does not currently take into account all the packages that are installed.
 The following packages are incompatible:
 torchvision 0.16.0 requires torch==2.1.0, but you have torch 2.0.1 which is incompatible.""",
-        '{"category":"DEPENDENCY_ERROR","root_cause":"pip cannot find torch==2.1.0 for the current Python version and platform. The requested version does not exist on PyPI for this environment; the closest available is 2.0.1.","confidence":0.97,"suggested_fix":"1. Check PyPI for the correct version: pip index versions torch.\\n2. Pin to an available version (e.g. torch==2.0.1) in requirements.txt.\\n3. For GPU builds, add the PyTorch extra index URL: pip install torch --index-url https://download.pytorch.org/whl/cu121"}',
+        '{"category":"DEPENDENCY_ERROR","root_cause":"pip cannot find torch==2.1.0 for the current Python version and platform. The requested version does not exist on PyPI for this environment; the closest available is 2.0.1.","confidence":0.97,"evidence_lines":[2,3],"suggested_fix":"1. Check PyPI for the correct version: pip index versions torch.\\n2. Pin to an available version (e.g. torch==2.0.1) in requirements.txt.\\n3. For GPU builds, add the PyTorch extra index URL: pip install torch --index-url https://download.pytorch.org/whl/cu121"}',
     ),
 ]
 
@@ -104,7 +111,7 @@ def build_prompt(
     """
     messages: list[dict] = []
     for example_log, example_json in _FEW_SHOT:
-        messages.append({"role": "user", "content": example_log})
+        messages.append({"role": "user", "content": number_lines(example_log)})
         messages.append({"role": "assistant", "content": example_json})
 
     final_turn = ""
@@ -112,7 +119,7 @@ def build_prompt(
         final_turn += similar_failures_context.strip() + "\n\n"
     final_turn += (
         "Analyze the following CI/CD failure log. "
-        "Job: " + (job_name or "unknown") + "\n\nLog:\n" + log_snippet
+        "Job: " + (job_name or "unknown") + "\n\nLog:\n" + number_lines(log_snippet)
     )
     messages.append({"role": "user", "content": final_turn})
     return SYSTEM_PROMPT, messages

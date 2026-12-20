@@ -10,12 +10,9 @@ describe('decodeWorldDots', () => {
   });
 
   it('keeps dots inside the sampled bounds', () => {
-    for (const [lon, lat] of dots) {
-      expect(lon).toBeGreaterThanOrEqual(-180);
-      expect(lon).toBeLessThan(180);
-      expect(lat).toBeLessThanOrEqual(WORLD_GRID.latMax);
-      expect(lat).toBeGreaterThanOrEqual(-56);
-    }
+    // One assertion over all 6,540 dots (an expect per dot took seconds).
+    const outside = dots.filter(([lon, lat]) => lon < -180 || lon >= 180 || lat > WORLD_GRID.latMax || lat < -56);
+    expect(outside).toEqual([]);
   });
 });
 

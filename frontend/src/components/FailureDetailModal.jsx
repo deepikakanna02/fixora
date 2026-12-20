@@ -1,10 +1,21 @@
-import { useState } from 'react';
-import { Check, Copy } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowUpRight, Check, Copy, Repeat } from 'lucide-react';
 import Dialog from './Dialog';
 import { CategoryChip, ConfidenceMeter } from './ui';
 import { modelName } from './FailureTable';
+import { timeAgo } from '../lib/categories';
 
-const EVIDENCE = /error|err!|fail|exception|killed|denied|timed? ?out|not found|cannot|invalid|exit code/i;
+const KEYWORD = /error|err!|fail|exception|killed|denied|timed? ?out|not found|cannot|invalid|exit code/i;
+const CONTEXT = 2; // lines shown around each evidence line
+const MAX_FULL_LINES = 400;
+
+export const SOURCE_LABELS = {
+  github: 'GitHub Actions',
+  jenkins: 'Jenkins',
+  upload: 'Uploaded file',
+  paste: 'Pasted log',
+  api: 'API',
+};
 
 export function CopyButton({ text, label = 'Copy fix' }) {
   const [copied, setCopied] = useState(false);
@@ -31,32 +42,95 @@ export function CopyButton({ text, label = 'Copy fix' }) {
   );
 }
 
-/** Log lines with the ones that explain the failure highlighted. */
-export function LogLines({ lines }) {
+/** Log lines with the ones the diagnosis rests on highlighted; `gap` rows mark skipped lines. */
+export function LogLines({ lines, label = 'Log lines' }) {
   return (
-    <pre className="log" tabIndex={0} aria-label="Log lines">
-      {lines.map((l) => (
+    <pre className="log" tabIndex={0} aria-label={label}>
+      {lines.map((l, i) => (l.gap ? (
+        <span key={`gap-${i}`} className="log-line log-gap"><span className="log-no" aria-hidden="true">⋯</span><span className="sr-only">{l.gap} lines skipped</span>{'\n'}</span>
+      ) : (
         <span key={l.line} className={`log-line ${l.hit ? 'is-hit' : ''}`}>
           <span className="log-no" aria-hidden="true">{l.line}</span>
           {l.text}
           {l.hit && <span className="sr-only"> (evidence)</span>}
           {'\n'}
         </span>
-      ))}
+      )))}
     </pre>
   );
 }
 
-export default function FailureDetailModal({ failure, originRect, onClose }) {
-  const snippet = failure.cleaned_log_snippet
-    ? failure.cleaned_log_snippet.split('\n').slice(0, 40).map((text, i) => ({ line: i + 1, text, hit: EVIDENCE.test(text) }))
-    : null;
+/**
+ * The evidence lines with CONTEXT lines around each, from the stored log.
+ * Without the log, the evidence lines alone; without evidence, keyword hits.
+ */
+export function evidenceView(snippet, evidence, full = false) {
+  const lines = snippet ? snippet.split('\n') : [];
+  const cited = new Set((evidence || []).map((e) => e.line));
+  if (!lines.length) return (evidence || []).map((e) => ({ line: e.line, text: e.text, hit: true }));
+  const hit = (n) => (cited.size ? cited.has(n) : KEYWORD.test(lines[n - 1]));
+  if (full) return lines.slice(0, MAX_FULL_LINES).map((text, i) => ({ line: i + 1, text, hit: hit(i + 1) }));
+
+  const keep = new Set();
+  lines.forEach((_, i) => {
+    if (!hit(i + 1)) return;
+    for (let k = Math.max(1, i + 1 - CONTEXT); k <= Math.min(lines.length, i + 1 + CONTEXT); k++) keep.add(k);
+  });
+  if (!keep.size) return lines.slice(-12).map((text, i) => ({ line: lines.length - 11 + i, text, hit: false })).filter((l) => l.line > 0);
+  const out = [];
+  let prev = 0;
+  for (const n of [...keep].sort((a, b) => a - b)) {
+    if (n > prev + 1) out.push({ gap: n - prev - 1 });
+    out.push({ line: n, text: lines[n - 1], hit: hit(n) });
+    prev = n;
+  }
+  if (prev < lines.length) out.push({ gap: lines.length - prev });
+  return out;
+}
+
+export default function FailureDetailModal({ failure: summary, originRect, onClose, getDetail, onShowRecurring }) {
+  const [failure, setFailure] = useState(summary);
+  const [loadingDetail, setLoadingDetail] = useState(!('evidence' in summary && 'recurrence' in summary));
+  const [full, setFull] = useState(false);
+
+  useEffect(() => {
+    if (!loadingDetail || !getDetail || summary.id == null) {
+      setLoadingDetail(false);
+      return undefined;
+    }
+    let live = true;
+    getDetail(summary.id)
+      .then((rec) => { if (live && rec) setFailure((f) => ({ ...f, ...rec })); })
+      .catch(() => {})
+      .finally(() => { if (live) setLoadingDetail(false); });
+    return () => { live = false; };
+    // Load once per opened record.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [summary.id]);
+
+  const lines = useMemo(
+    () => evidenceView(failure.cleaned_log_snippet, failure.evidence, full),
+    [failure.cleaned_log_snippet, failure.evidence, full],
+  );
   const escalated = failure.model_used?.includes('sonnet');
+  const cited = failure.evidence?.length || 0;
+  const rec = failure.recurrence;
 
   return (
     <Dialog
       title={<><span className="mono">{failure.job_name}</span> <span className="muted">#{failure.build_number}</span></>}
-      subtitle={<><CategoryChip category={failure.category} /> <span className="muted">{new Date(failure.timestamp).toLocaleString()}</span></>}
+      subtitle={(
+        <>
+          {failure.category && <CategoryChip category={failure.category} />}
+          <span className="muted">{new Date(failure.timestamp).toLocaleString()}</span>
+          {failure.source && <span className="source-tag">{SOURCE_LABELS[failure.source] || failure.source}</span>}
+          {failure.source_url && (
+            <a className="text-link" href={failure.source_url} target="_blank" rel="noreferrer">
+              Open run <ArrowUpRight size={13} strokeWidth={2} aria-hidden="true" />
+            </a>
+          )}
+        </>
+      )}
       originRect={originRect}
       onClose={onClose}
       wide
@@ -82,6 +156,21 @@ export default function FailureDetailModal({ failure, originRect, onClose }) {
         </div>
       )}
 
+      {rec && rec.count > 1 && (
+        <div className="recur-note">
+          <Repeat size={16} strokeWidth={1.75} aria-hidden="true" />
+          <p>
+            <strong>Seen {rec.count} times</strong>, first {timeAgo(rec.first_seen)}
+            {rec.jobs.length > 1 ? ` in ${rec.jobs.length} jobs` : ''}.
+          </p>
+          {onShowRecurring && failure.signature && (
+            <button type="button" className="chip-btn" onClick={() => onShowRecurring(failure.signature, failure.signature_text)}>
+              Show all
+            </button>
+          )}
+        </div>
+      )}
+
       <dl className="facts">
         <div><dt>Confidence</dt><dd><ConfidenceMeter value={failure.confidence} /></dd></div>
         <div><dt>Model</dt><dd>{modelName(failure.model_used)}{escalated && <span className="muted"> · escalated</span>}</dd></div>
@@ -90,12 +179,29 @@ export default function FailureDetailModal({ failure, originRect, onClose }) {
         {failure.is_duplicate && <div><dt>Reused</dt><dd>Same log as #{failure.duplicate_of_id ?? 'an earlier run'}</dd></div>}
       </dl>
 
-      {snippet && (
-        <section className="evidence">
-          <h3>Log lines the model saw</h3>
-          <LogLines lines={snippet} />
-        </section>
-      )}
+      <section className="evidence" aria-busy={loadingDetail}>
+        <div className="evidence-head">
+          <h3>
+            {!cited ? 'Log lines'
+              : failure.status === 'failed' ? 'Error lines found in the log'
+                : `The ${cited === 1 ? 'line' : `${cited} lines`} the diagnosis used`}
+          </h3>
+          {failure.cleaned_log_snippet && (
+            <button type="button" className="chip-btn" onClick={() => setFull((v) => !v)} aria-pressed={full}>
+              {full ? 'Evidence only' : 'Full log'}
+            </button>
+          )}
+        </div>
+        {loadingDetail ? (
+          <div className="log log--loading" aria-hidden="true">
+            {[72, 54, 88, 40].map((w, i) => <span key={i} className="skeleton skeleton--line" style={{ width: `${w}%` }} />)}
+          </div>
+        ) : lines.length ? (
+          <LogLines lines={lines} label={cited ? 'Evidence lines with context' : 'Log lines'} />
+        ) : (
+          <p className="muted">No log was stored for this failure.</p>
+        )}
+      </section>
     </Dialog>
   );
 }

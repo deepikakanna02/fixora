@@ -4,40 +4,42 @@
  * failure every few seconds so the live parts of the UI can be seen working.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '../api/client';
+import { api, getFailure } from '../api/client';
 
 // The demo data generator is only downloaded when the API cannot be reached.
 const loadDemo = () => import('../lib/demoData');
 
-const EMPTY = { list: { items: [], total: 0 }, recent: [], categories: [], cost: null, trend: [] };
+const EMPTY = { list: { items: [], total: 0 }, recent: [], categories: [], cost: null, trend: [], recurring: [] };
+const RECURRING = { days: 30, min_count: 2, limit: 6 };
 const SAMPLE = 100; // recent analyses used for confidence and escalation figures
 
 // Static deploys (no API) set VITE_DEMO=true; ?demo in the URL does the same.
 const DEMO_ONLY = import.meta.env.VITE_DEMO === 'true'
   || (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('demo'));
 
-export function useDashboardData({ page, pageSize, category, search, onEvent }) {
+export function useDashboardData({ page, pageSize, category, search, signature, onEvent }) {
   const [mode, setMode] = useState('loading'); // 'loading' | 'live' | 'demo'
   const [data, setData] = useState(EMPTY);
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState(null);
   const demo = useRef(null);
   const liveOk = useRef(false);
-  const query = useRef({ page, pageSize, category, search });
-  query.current = { page, pageSize, category, search };
+  const query = useRef({ page, pageSize, category, search, signature });
+  query.current = { page, pageSize, category, search, signature };
   const onEventRef = useRef(onEvent);
   onEventRef.current = onEvent;
 
   const fromDemo = useCallback(() => {
     const { failures, lib } = demo.current;
-    const { queryFailures, categoryStats, costStats, trendStats } = lib;
+    const { queryFailures, categoryStats, costStats, trendStats, recurringStats } = lib;
     const q = query.current;
     setData({
-      list: queryFailures(failures, { page: q.page, page_size: q.pageSize, category: q.category, job_name: q.search }),
+      list: queryFailures(failures, { page: q.page, page_size: q.pageSize, category: q.category, job_name: q.search, signature: q.signature }),
       recent: failures.slice(0, SAMPLE),
       categories: categoryStats(failures),
       cost: costStats(failures),
       trend: trendStats(failures, 30),
+      recurring: recurringStats(failures, RECURRING),
     });
     setLastUpdated(new Date());
   }, []);
@@ -73,17 +75,22 @@ export function useDashboardData({ page, pageSize, category, search, onEvent }) 
       const params = { page: q.page, page_size: q.pageSize };
       if (q.category) params.category = q.category;
       if (q.search) params.job_name = q.search;
+      if (q.signature) params.signature = q.signature;
       const opts = { timeout: 4000 };
-      const [list, recent, categories, cost, trend] = await Promise.all([
+      const [list, recent, categories, cost, trend, recurring] = await Promise.all([
         api.get('/failures', { params, ...opts }),
         api.get('/failures', { params: { page: 1, page_size: SAMPLE }, ...opts }),
         api.get('/failures/stats/categories', opts),
         api.get('/failures/stats/cost', opts),
         api.get('/failures/stats/trends', { params: { days: 30 }, ...opts }),
+        api.get('/failures/stats/recurring', { params: RECURRING, ...opts }),
       ]);
       demo.current = null;
       setMode('live');
-      setData({ list: list.data, recent: recent.data.items ?? [], categories: categories.data, cost: cost.data, trend: trend.data });
+      setData({
+        list: list.data, recent: recent.data.items ?? [], categories: categories.data,
+        cost: cost.data, trend: trend.data, recurring: recurring.data ?? [],
+      });
       setLastUpdated(new Date());
     } catch {
       liveOk.current = false;
@@ -96,7 +103,7 @@ export function useDashboardData({ page, pageSize, category, search, onEvent }) 
   // Reload when filters or the page change.
   useEffect(() => {
     load();
-  }, [load, page, pageSize, category, search]);
+  }, [load, page, pageSize, category, search, signature]);
 
   // Live mode: poll every 30 s as a fallback to the WebSocket.
   useEffect(() => {
@@ -135,5 +142,21 @@ export function useDashboardData({ page, pageSize, category, search, onEvent }) 
     return failure;
   }, [fromDemo]);
 
-  return { mode, data, refreshing, lastUpdated, reload: load, retryLive: () => load({ forceLive: true }), addDemoFailure };
+  /** Demo mode: one to three simulated failed GitHub Actions jobs for a repo (not yet in the history). */
+  const demoImport = useCallback((fullName) => {
+    const d = demo.current;
+    if (!d) return [];
+    return d.lib.makeDemoImport(fullName, 1 + Math.floor(d.rand() * 3));
+  }, []);
+
+  /** The full record (log, evidence, recurrence): from the API, or from the demo history. */
+  const getDetail = useCallback(async (id) => {
+    if (demo.current) return demo.current.lib.failureDetail(demo.current.failures, id);
+    const { data: rec } = await getFailure(id);
+    return rec;
+  }, []);
+
+  return {
+    mode, data, refreshing, lastUpdated, reload: load, retryLive: () => load({ forceLive: true }), addDemoFailure, getDetail, demoImport,
+  };
 }

@@ -13,11 +13,13 @@ async function request(method, path, { params, body, timeout = 15000 } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
+    // FormData sets its own multipart boundary header; everything else is JSON.
+    const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
     const res = await fetch(url, {
       method,
       signal: controller.signal,
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
-      body: body ? JSON.stringify(body) : undefined,
+      headers: body && !isForm ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? (isForm ? body : JSON.stringify(body)) : undefined,
     });
     const text = await res.text();
     let data = null;
@@ -43,7 +45,16 @@ async function request(method, path, { params, body, timeout = 15000 } = {}) {
 export const api = {
   get: (path, opts) => request('GET', path, opts),
   post: (path, body, opts) => request('POST', path, { ...opts, body }),
+  delete: (path, opts) => request('DELETE', path, opts),
 };
+
+/** The API's error message for a failed request, or a fallback. */
+export function errorMessage(err, fallback = 'Something went wrong.') {
+  const detail = err?.response?.data?.detail;
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail) && detail[0]?.msg) return detail[0].msg;
+  return err?.message || fallback;
+}
 
 export const getFailures = (params) => api.get('/failures', { params });
 export const getFailure = (id) => api.get(`/failures/${id}`);
@@ -51,3 +62,18 @@ export const getCategoryStats = () => api.get('/failures/stats/categories');
 export const getCostStats = () => api.get('/failures/stats/cost');
 export const getHealth = () => api.get('/health', { timeout: 2500 });
 export const analyzeFailure = (body) => api.post('/analyze-failure', body);
+export const getRecurring = (params) => api.get('/failures/stats/recurring', { params });
+
+export function uploadLog(file, jobName, buildNumber = 0) {
+  const form = new FormData();
+  form.append('file', file);
+  form.append('job_name', jobName);
+  form.append('build_number', String(buildNumber));
+  return api.post('/analyze-failure/upload', form, { timeout: 30000 });
+}
+
+export const getGithubStatus = () => api.get('/github/status');
+export const listRepos = () => api.get('/github/repos');
+export const connectRepo = (fullName) => api.post('/github/repos', { full_name: fullName });
+export const disconnectRepo = (id) => api.delete(`/github/repos/${id}`);
+export const syncRepo = (id, maxRuns = 10) => api.post(`/github/repos/${id}/sync?max_runs=${maxRuns}`, undefined, { timeout: 60000 });

@@ -14,7 +14,7 @@ export function modelName(model) {
  * The filter row: it scopes the history table and highlights the matching
  * category in both charts. Search is debounced.
  */
-export function FilterBar({ search, onSearch, category, onCategory, total }) {
+export function FilterBar({ search, onSearch, category, onCategory, signature, onClearSignature, total }) {
   const [text, setText] = useState(search);
   useEffect(() => setText(search), [search]);
   useEffect(() => {
@@ -42,6 +42,14 @@ export function FilterBar({ search, onSearch, category, onCategory, total }) {
           <CategoryChip category={category} size="sm" />
           <X size={14} strokeWidth={2} aria-hidden="true" />
           <span className="sr-only">Clear category filter</span>
+        </button>
+      )}
+      {signature && (
+        <button type="button" className="filter-chip filter-chip--sig" onClick={onClearSignature} title={signature.text}>
+          <span className="filter-chip-label">Cause:</span>
+          <span className="mono filter-chip-sig">{signature.text || signature.id}</span>
+          <X size={14} strokeWidth={2} aria-hidden="true" />
+          <span className="sr-only">Clear recurring cause filter</span>
         </button>
       )}
       <span className="filters-count" aria-live="polite">{total.toLocaleString()} {total === 1 ? 'failure' : 'failures'}</span>
@@ -91,7 +99,11 @@ export default function FailureTable({ items, total, page, pageSize, onPage, onO
                     <span className="job">{f.job_name}</span>
                     <span className="build">#{f.build_number}</span>
                   </td>
-                  <td><CategoryChip category={f.category} size="sm" /></td>
+                  <td>
+                    {f.category
+                      ? <CategoryChip category={f.category} size="sm" />
+                      : <span className="not-analysed">{f.status === 'failed' ? 'analysis failed' : 'analysing…'}</span>}
+                  </td>
                   <td className="col-cause"><span className="cause">{f.status === 'failed' ? f.error_message || 'Analysis failed' : f.root_cause || 'Analysing…'}</span></td>
                   <td><ConfidenceMeter value={f.confidence} /></td>
                   <td className="col-model">

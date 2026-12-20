@@ -40,42 +40,139 @@ const CATEGORY_WEIGHTS = [
   ['DOCKER_ERROR', 8], ['DEPLOY_ERROR', 8], ['OOM_KILL', 6], ['CONFIG_ERROR', 6], ['LINT_ERROR', 3], ['UNKNOWN', 1],
 ];
 
-/** Root causes and fixes per category; {job} is filled in. */
+/**
+ * Scenarios per category: root cause, fix, the cleaned log the pipeline
+ * would store, the lines the model cited, and the normalised primary error
+ * line (the signature text, as app/evidence.py would produce it).
+ */
 const SCENARIOS = {
   DEPENDENCY_ERROR: [
-    ['npm ERESOLVE: react-router-dom@5.3.4 needs react@^17, the lockfile has react@18.3.1.', 'Upgrade react-router-dom to 6.x, or pin react to 17 until the router is migrated.'],
-    ['pip could not resolve numpy: pandas 2.2 needs numpy>=1.26, requirements pin numpy==1.24.', 'Relax the numpy pin to >=1.26,<2 and regenerate the lock file.'],
+    {
+      cause: 'npm ERESOLVE: react-router-dom@5.3.4 needs react@^17, the lockfile has react@18.3.1.',
+      fix: 'Upgrade react-router-dom to 6.x, or pin react to 17 until the router is migrated.',
+      log: '+ npm ci\nnpm WARN deprecated inflight@1.0.6\nnpm ERR! code ERESOLVE\nnpm ERR! ERESOLVE could not resolve\nnpm ERR! While resolving: web-checkout@2.4.0\nnpm ERR! Found: react@18.3.1\nnpm ERR! peer react@"^17.0.0" from react-router-dom@5.3.4\nERROR: script returned exit code 1',
+      ev: [3, 6, 7],
+      sig: 'npm err! code eresolve',
+    },
+    {
+      cause: 'pip could not resolve numpy: pandas 2.2 needs numpy>=1.26, requirements pin numpy==1.24.',
+      fix: 'Relax the numpy pin to >=1.26,<2 and regenerate the lock file.',
+      log: 'Collecting pandas==2.2.0\nCollecting numpy==1.24.4\nERROR: Cannot install -r requirements.txt (line 4) and pandas==2.2.0 because these package versions have conflicting dependencies.\nThe conflict is caused by:\n    pandas 2.2.0 depends on numpy>=1.26.0\nERROR: ResolutionImpossible',
+      ev: [3, 5, 6],
+      sig: 'error: cannot install -r requirements.txt (line <n>) and pandas==<n>.<n>.<n> because these package versions have conflicting dependencies.',
+    },
   ],
   TEST_FAILURE: [
-    ['test_payment_retry timed out after 30 s waiting for the mocked gateway; the retry backoff now exceeds the test timeout.', 'Patch the backoff in the test, or raise the timeout for this test only.'],
-    ['AssertionError in test_invoice_totals: expected 1180.00, got 1179.99 after the rounding change.', 'Round with Decimal and ROUND_HALF_UP in calculate_total, as before the refactor.'],
+    {
+      cause: 'test_payment_retry timed out after 30 s waiting for the mocked gateway; the retry backoff now exceeds the test timeout.',
+      fix: 'Patch the backoff in the test, or raise the timeout for this test only.',
+      log: '============ test session starts ============\ncollected 214 items\ntests/test_payments.py ........F...\n___________ test_payment_retry ___________\n    await client.charge(order)\nE   TimeoutError: gateway did not answer within 30.0 s\nFAILED tests/test_payments.py::test_payment_retry - TimeoutError\n==== 1 failed, 213 passed in 48.2s ====',
+      ev: [6, 7],
+      sig: 'timeouterror: gateway did not answer within <n>.<n> s',
+    },
+    {
+      cause: 'AssertionError in test_invoice_totals: expected 1180.00, got 1179.99 after the rounding change.',
+      fix: 'Round with Decimal and ROUND_HALF_UP in calculate_total, as before the refactor.',
+      log: 'tests/test_invoice.py ..F.\n_________ test_invoice_totals _________\n>       assert total == Decimal("1180.00")\nE       AssertionError: assert Decimal(\'1179.99\') == Decimal(\'1180.00\')\nFAILED tests/test_invoice.py::test_invoice_totals - AssertionError\n==== 1 failed, 63 passed in 3.1s ====',
+      ev: [3, 4, 5],
+      sig: "assertionerror: assert decimal('<n>.<n>') == decimal('<n>.<n>')",
+    },
   ],
   BUILD_ERROR: [
-    ['TypeScript TS2345 in src/cart/useCart.ts:42: Item | undefined is not assignable to Item.', 'Guard the lookup result before calling addItem, or make addItem accept undefined.'],
-    ['Maven compilation failed: cannot find symbol UserRepository in UserService.java:87.', 'Add the missing import and check that the repository module is listed in pom.xml.'],
+    {
+      cause: 'TypeScript TS2345 in src/cart/useCart.ts:42: Item | undefined is not assignable to Item.',
+      fix: 'Guard the lookup result before calling addItem, or make addItem accept undefined.',
+      log: '> tsc --noEmit && vite build\nsrc/cart/useCart.ts:42:15 - error TS2345: Argument of type \'Item | undefined\' is not assignable to parameter of type \'Item\'.\n42     addItem(items.find((i) => i.id === id));\n                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~\nFound 1 error in src/cart/useCart.ts:42\nError: Process completed with exit code 2.',
+      ev: [2, 3],
+      sig: "<path>/usecart.ts:<n>:<n> - error ts<n>: argument of type 'item | undefined' is not assignable to parameter of type 'item'.",
+    },
+    {
+      cause: 'Maven compilation failed: cannot find symbol UserRepository in UserService.java:87.',
+      fix: 'Add the missing import and check that the repository module is listed in pom.xml.',
+      log: '[INFO] --- maven-compiler-plugin:3.11:compile ---\n[INFO] Compiling 42 source files\n[ERROR] COMPILATION ERROR\n[ERROR] /src/main/java/com/acme/UserService.java:[87,14] error: cannot find symbol\n  symbol:   class UserRepository\n  location: class UserService\n[ERROR] BUILD FAILURE',
+      ev: [4, 5],
+      sig: '<path>/userservice.java:[<n>,<n>] error: cannot find symbol',
+    },
   ],
   NETWORK_TIMEOUT: [
-    ['git fetch from github.com timed out after 120 s on the self-hosted runner (port 443).', 'Retry the job; if it repeats, check the runner proxy and allow-list GitHub IP ranges.'],
+    {
+      cause: 'git fetch from github.com timed out after 120 s on the self-hosted runner (port 443).',
+      fix: 'Retry the job; if it repeats, check the runner proxy and allow-list GitHub IP ranges.',
+      log: 'Fetching the repository\n[command]/usr/bin/git fetch --depth=1 origin main\nfatal: unable to access \'https://github.com/acme/api.git/\': Failed to connect to github.com port 443 after 120004 ms: Connection timed out\nError: The process \'/usr/bin/git\' failed with exit code 128',
+      ev: [3],
+      sig: "fatal: unable to access '<url>': failed to connect to github.com port <n> after <n> ms: connection timed out",
+    },
   ],
   DOCKER_ERROR: [
-    ['Docker COPY failed: config/prod.yaml not found in build context; .dockerignore excludes config/.', 'Remove config/ from .dockerignore, or copy only the files the image needs.'],
+    {
+      cause: 'Docker COPY failed: config/prod.yaml not found in build context; .dockerignore excludes config/.',
+      fix: 'Remove config/ from .dockerignore, or copy only the files the image needs.',
+      log: '#7 [build 3/6] COPY package*.json ./\n#7 DONE 0.1s\n#9 [build 5/6] COPY config/prod.yaml /app/config/\n#9 ERROR: failed to calculate checksum: "/config/prod.yaml": not found\nERROR: failed to solve: failed to compute cache key: "/config/prod.yaml" not found',
+      ev: [3, 4],
+      sig: '#<n> error: failed to calculate checksum: "/config/prod.yaml": not found',
+    },
   ],
   DEPLOY_ERROR: [
-    ['helm upgrade timed out waiting for deployment/api to become ready; pods crash-loop on a missing DATABASE_URL.', 'Add DATABASE_URL to the release secret and redeploy; kubectl logs shows the startup error.'],
+    {
+      cause: 'helm upgrade timed out waiting for deployment/api to become ready; pods crash-loop on a missing DATABASE_URL.',
+      fix: 'Add DATABASE_URL to the release secret and redeploy; kubectl logs shows the startup error.',
+      log: '+ helm upgrade --install api ./chart --wait --timeout 5m\nupgrade.go:142: [debug] waiting for deployment/api\nError: UPGRADE FAILED: context deadline exceeded\n+ kubectl logs deploy/api --tail=3\nKeyError: \'DATABASE_URL\'\napi-7f9c6d-x2kq 0/1 CrashLoopBackOff',
+      ev: [3, 5, 6],
+      sig: 'error: upgrade failed: context deadline exceeded',
+    },
   ],
   OOM_KILL: [
-    ['Training step killed with exit code 137: container memory limit 8 GiB reached at batch size 256.', 'Lower the batch size to 128 or raise the memory limit to 16 GiB for this job.'],
+    {
+      cause: 'Training step killed with exit code 137: container memory limit 8 GiB reached at batch size 256.',
+      fix: 'Lower the batch size to 128 or raise the memory limit to 16 GiB for this job.',
+      log: '[train] epoch 3/20 step 1190 loss=0.409\n[train] allocating batch 256 x 3 x 512 x 512\nKilled\nProcess exited with exit code 137\n##[error]The container was OOMKilled (memory limit 8Gi)',
+      ev: [3, 4, 5],
+      sig: 'the container was oomkilled (memory limit <n>gi)',
+    },
   ],
   CONFIG_ERROR: [
-    ['Terraform: invalid value for region in main.tf line 14; us-east-1 must be a quoted string.', 'Change it to region = "us-east-1" and run terraform validate before plan.'],
+    {
+      cause: 'Terraform: invalid value for region in main.tf line 14; us-east-1 must be a quoted string.',
+      fix: 'Change it to region = "us-east-1" and run terraform validate before plan.',
+      log: '+ terraform plan -input=false\n╷\n│ Error: Invalid reference\n│   on main.tf line 14, in provider "aws":\n│   14:   region = us-east-1\n│ A reference to a resource type must be followed by at least one attribute access.',
+      ev: [3, 4, 5],
+      sig: '│ error: invalid reference',
+    },
   ],
   LINT_ERROR: [
-    ['ESLint: 3 errors, react-hooks/exhaustive-deps in Dashboard.jsx; the job fails on warnings.', 'Add the missing dependencies, or wrap the callback in useCallback.'],
+    {
+      cause: 'ESLint: 3 errors, react-hooks/exhaustive-deps in Dashboard.jsx; the job fails on warnings.',
+      fix: 'Add the missing dependencies, or wrap the callback in useCallback.',
+      log: '> eslint . --max-warnings 0\n/src/pages/Dashboard.jsx\n  41:6  error  React Hook useEffect has a missing dependency: \'load\'  react-hooks/exhaustive-deps\n✖ 3 problems (3 errors, 0 warnings)\nError: Process completed with exit code 1.',
+      ev: [3, 4],
+      sig: "<n>:<n> error react hook useeffect has a missing dependency: 'load' react-hooks/exhaustive-deps",
+    },
   ],
   UNKNOWN: [
-    ['The log ends without an error message; the runner may have been cancelled or lost.', 'Re-run the job with debug logging enabled to capture the failing step.'],
+    {
+      cause: 'The log ends without an error message; the runner may have been cancelled or lost.',
+      fix: 'Re-run the job with debug logging enabled to capture the failing step.',
+      log: 'Run ./scripts/integration.sh\nStarting services…\nWaiting for postgres (attempt 3/30)\n##[error]The runner has received a shutdown signal.',
+      ev: [4],
+      sig: 'the runner has received a shutdown signal.',
+    },
   ],
 };
+
+/** 16 hex chars from a string (two FNV-1a passes), standing in for the API's SHA-256 prefix. */
+export function demoSignature(text) {
+  const fnv = (seed) => {
+    let h = seed >>> 0;
+    for (let i = 0; i < text.length; i++) {
+      h ^= text.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h.toString(16).padStart(8, '0');
+  };
+  return fnv(2166136261) + fnv(0x811c9dc5 ^ 0x5bd1e995);
+}
+
+const SOURCES = [['github', 46], ['jenkins', 34], ['upload', 10], ['paste', 10]];
 
 const HAIKU = 'claude-haiku-5-5';
 const SONNET = 'claude-sonnet-5-5';
@@ -84,8 +181,13 @@ const PRICE = { [HAIKU]: [0.1, 0.5], [SONNET]: [2, 10] };
 
 const cost = (model, inTok, outTok) => (inTok * PRICE[model][0] + outTok * PRICE[model][1]) / 1e6;
 
+function evidenceOf(sc) {
+  const lines = sc.log.split('\n');
+  return sc.ev.map((n) => ({ line: n, text: lines[n - 1] }));
+}
+
 function makeFailure(rand, id, timestamp, category = weighted(rand, CATEGORY_WEIGHTS), job = pick(rand, DEMO_JOBS)) {
-  const [root_cause, suggested_fix] = pick(rand, SCENARIOS[category]);
+  const sc = pick(rand, SCENARIOS[category]);
   const duplicate = rand() < 0.14;
   const lowConfidence = rand() < 0.12;
   // Escalated runs end at Sonnet's confidence; some stay under 0.7 and are flagged for review.
@@ -105,8 +207,8 @@ function makeFailure(rand, id, timestamp, category = weighted(rand, CATEGORY_WEI
     build_number: 100 + Math.floor(rand() * 900),
     timestamp: new Date(timestamp).toISOString(),
     category,
-    root_cause,
-    suggested_fix,
+    root_cause: sc.cause,
+    suggested_fix: sc.fix,
     confidence: Math.round(confidence * 100) / 100,
     model_used: duplicate ? 'cache' : model_used,
     prompt_tokens: duplicate ? 0 : prompt_tokens,
@@ -114,7 +216,12 @@ function makeFailure(rand, id, timestamp, category = weighted(rand, CATEGORY_WEI
     estimated_cost_usd: Math.round(estimated_cost_usd * 1e6) / 1e6,
     is_duplicate: duplicate,
     status: 'completed',
-    cleaned_log_snippet: null,
+    source: weighted(rand, SOURCES),
+    source_url: null,
+    signature: demoSignature(sc.sig),
+    signature_text: sc.sig,
+    cleaned_log_snippet: sc.log,
+    evidence: evidenceOf(sc),
   };
 }
 
@@ -136,10 +243,12 @@ export function createDemoFailures(seed = 7, now = Date.now()) {
 }
 
 /** GET /failures with the same filters and pagination as the API. */
-export function queryFailures(failures, { page = 1, page_size = 20, category, job_name } = {}) {
+export function queryFailures(failures, { page = 1, page_size = 20, category, job_name, signature, source } = {}) {
   let rows = failures;
   if (category) rows = rows.filter((f) => f.category === category.toUpperCase());
   if (job_name) rows = rows.filter((f) => f.job_name.toLowerCase().includes(job_name.toLowerCase()));
+  if (signature) rows = rows.filter((f) => f.signature === signature);
+  if (source) rows = rows.filter((f) => f.source === source);
   const start = (page - 1) * page_size;
   return { items: rows.slice(start, start + page_size), total: rows.length, page, page_size };
 }
@@ -190,6 +299,55 @@ export function trendStats(failures, days = 30, now = Date.now()) {
   return [...buckets.values()];
 }
 
+/** GET /failures/stats/recurring: failures grouped by signature, most frequent first. */
+export function recurringStats(failures, { days = 30, min_count = 2, limit = 10 } = {}, now = Date.now()) {
+  const groups = new Map();
+  for (const f of failures) {
+    if (!f.signature || now - new Date(f.timestamp).getTime() > days * DAY) continue;
+    const g = groups.get(f.signature) || [];
+    g.push(f);
+    groups.set(f.signature, g);
+  }
+  return [...groups.values()]
+    .filter((rows) => rows.length >= min_count)
+    .map((rows) => {
+      const sorted = [...rows].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+      const analysed = sorted.find((r) => r.category) || sorted[0];
+      return {
+        signature: sorted[0].signature,
+        signature_text: sorted[0].signature_text,
+        category: analysed.category,
+        count: rows.length,
+        first_seen: sorted[sorted.length - 1].timestamp,
+        last_seen: sorted[0].timestamp,
+        jobs: [...new Set(sorted.map((r) => r.job_name))].slice(0, 5),
+        latest_id: sorted[0].id,
+        root_cause: analysed.root_cause,
+        suggested_fix: analysed.suggested_fix,
+      };
+    })
+    .sort((a, b) => b.count - a.count || new Date(b.last_seen) - new Date(a.last_seen))
+    .slice(0, limit);
+}
+
+/** GET /failures/{id}: the record plus how often its cause has been seen. */
+export function failureDetail(failures, id) {
+  const f = failures.find((x) => x.id === id);
+  if (!f) return null;
+  if (!f.signature) return { ...f, recurrence: null };
+  const same = failures.filter((x) => x.signature === f.signature)
+    .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+  return {
+    ...f,
+    recurrence: {
+      count: same.length,
+      first_seen: same[same.length - 1].timestamp,
+      last_seen: same[0].timestamp,
+      jobs: [...new Set(same.map((x) => x.job_name))].slice(0, 5),
+    },
+  };
+}
+
 /** A new failure plus the WebSocket message the API would broadcast for it. */
 export function makeDemoEvent(rand, id, now = Date.now()) {
   const failure = makeFailure(rand, id, now);
@@ -208,6 +366,26 @@ export function makeDemoEvent(rand, id, now = Date.now()) {
     timestamp: failure.timestamp,
   };
   return { failure, message };
+}
+
+/**
+ * Simulated GitHub Actions import for demo mode: a few failed jobs for the
+ * repo, shaped like records the API creates (source "github", no id yet).
+ */
+export function makeDemoImport(fullName, count = 2, now = Date.now()) {
+  const rand = seededRandom([...fullName].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) + Math.floor(now / 60000));
+  const jobs = ['test', 'build', 'lint', 'deploy'];
+  return Array.from({ length: count }, (_, i) => {
+    const f = makeFailure(rand, 0, now - i * 7 * 60_000);
+    const { id, ...rest } = f;
+    return {
+      ...rest,
+      job_name: `${fullName} · CI / ${pick(rand, jobs)}`,
+      build_number: 200 + Math.floor(rand() * 300),
+      source: 'github',
+      is_duplicate: false,
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -241,9 +419,17 @@ export function diagnoseDemoLog(text) {
   const joined = lines.join('\n');
   const rule = RULES.find(([re]) => re.test(joined));
   const category = rule ? rule[1] : 'UNKNOWN';
-  const [root_cause, suggested_fix] = SCENARIOS[category][0];
+  const { cause: root_cause, fix: suggested_fix } = SCENARIOS[category][0];
   const confidence = rule ? Math.min(0.96, 0.78 + evidence.length * 0.03) : 0.42;
-  return { category, root_cause, suggested_fix, confidence: Math.round(confidence * 100) / 100, evidence: evidence.slice(0, 6), lineCount: lines.length };
+  const first = evidence[0]?.text.toLowerCase().replace(/\d+/g, '<n>').replace(/\s+/g, ' ');
+  return {
+    category, root_cause, suggested_fix,
+    confidence: Math.round(confidence * 100) / 100,
+    evidence: evidence.slice(0, 6),
+    lineCount: lines.length,
+    signature: first ? demoSignature(first) : null,
+    signature_text: first || null,
+  };
 }
 
 export const SAMPLE_LOGS = {
