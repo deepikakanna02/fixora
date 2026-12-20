@@ -6,7 +6,8 @@ and the Celery worker. Before this module existed the two paths were separate
 copies that had drifted: the Celery copy skipped deduplication and log hashes.
 
 Flow:
-  1. Fetch the log from log_url if no content was sent
+  1. Fetch the log from log_url if no content was sent (public hosts only,
+     see safe_fetch.py)
   2. Clean / extract / truncate it (LogProcessor), fingerprint the primary
      error line and pick keyword evidence (so even a failed LLM call leaves
      a record that groups with its repeats)
@@ -29,8 +30,6 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Iterable, Optional
 
-import httpx
-
 from app.db import async_session_maker
 from app.evidence import failure_signature, ground_evidence, keyword_evidence
 from app.deduplicator import compute_log_hash, copy_cached_analysis, find_cached_result
@@ -39,6 +38,7 @@ from app.log_processor import LogProcessor
 from app.models import FailureRecord, LLMCall, Status
 from app.notifier import Notifier
 from app.retrieval import get_retrieval_client
+from app.safe_fetch import fetch_log
 from app.ws_manager import manager
 
 logger = logging.getLogger(__name__)
@@ -109,10 +109,7 @@ async def run_analysis(
 ) -> None:
     try:
         if not log_content and log_url:
-            async with httpx.AsyncClient(timeout=30) as http:
-                resp = await http.get(log_url)
-                resp.raise_for_status()
-                log_content = resp.text
+            log_content = await fetch_log(log_url)
 
         cleaned = LogProcessor.process(log_content or "")
         log_hash = compute_log_hash(cleaned)

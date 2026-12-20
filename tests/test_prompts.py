@@ -20,5 +20,5 @@ def test_roles_alternate_and_end_with_user():
     _, messages = build_prompt("log", similar_failures_context="Similar past failures:\n- X")
     roles = [m["role"] for m in messages]
     assert roles[0] == "user" and roles[-1] == "user"
-    assert all(a != b for a, b in zip(roles, roles[1:]))
+    assert all(a != b for a, b in zip(roles, roles[1:], strict=False))
     assert messages[-1]["content"].startswith("Similar past failures")

@@ -24,7 +24,7 @@ def compute_log_hash(cleaned_log: str) -> str:
     return hashlib.sha256(cleaned_log.encode('utf-8')).hexdigest()
 
 async def find_cached_result(
-    session: AsyncSession, 
+    session: AsyncSession,
     log_hash: str
 ) -> Optional[FailureRecord]:
     """

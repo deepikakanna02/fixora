@@ -53,7 +53,8 @@ async def client(db_session: AsyncSession):
         yield db_session
 
     app.dependency_overrides[get_db] = _override_get_db
-    with patch("app.main._run_analysis_inline", new=AsyncMock()) as inline:
+    app.state.limiter.reset()  # every test client is 127.0.0.1; start each test with full buckets
+    with patch("app.dispatch._run_analysis_inline", new=AsyncMock()) as inline:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as ac:
             ac.inline_mock = inline
             yield ac

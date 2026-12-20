@@ -149,17 +149,17 @@ SYNTHETIC_FAILURES = [
 async def seed():
     print("Initializing database...")
     await init_db()
-    
+
     print(f"Seeding {len(SYNTHETIC_FAILURES)} failure records...")
-    
+
     async with async_session_maker() as session:
         now = datetime.now(timezone.utc)
-        for i, item in enumerate(SYNTHETIC_FAILURES):
+        for item in SYNTHETIC_FAILURES:
             # Spread timestamps over the last 30 days
             days_ago = random.randint(0, 30)
             hours_ago = random.randint(0, 23)
             created_at = now - timedelta(days=days_ago, hours=hours_ago)
-            
+
             record = FailureRecord(
                 job_name=item["job_name"],
                 build_number=item["build_number"],
@@ -181,9 +181,9 @@ async def seed():
             )
             session.add(record)
             print(f"Added {item['job_name']} build #{item['build_number']}")
-            
+
         await session.commit()
-        
+
     print("Database seeding completed successfully.")
 
 if __name__ == "__main__":

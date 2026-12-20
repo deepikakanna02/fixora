@@ -20,6 +20,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
+from app.dispatch import dispatch_analysis
 from app.github_client import GitHubClient, GitHubError
 from app.github_sync import import_jobs, sync_repo, verify_signature
 from app.models import ConnectedRepo, ConnectedRepoResponse, ConnectRepoRequest, SyncResult
@@ -34,7 +35,6 @@ def get_github_client() -> GitHubClient:
 
 
 def _dispatcher(background_tasks: BackgroundTasks):
-    from app.main import dispatch_analysis  # late import: main includes this router
 
     def dispatch(record_id, log_content, job_name, build_number, log_url):
         dispatch_analysis(record_id, log_content, job_name, build_number, log_url, background_tasks)

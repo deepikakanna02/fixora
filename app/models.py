@@ -1,4 +1,5 @@
 import json
+import os
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Annotated, Literal, Optional, List
@@ -140,13 +141,37 @@ def _as_utc(value: datetime) -> datetime:
 UtcDateTime = Annotated[datetime, AfterValidator(_as_utc)]
 
 
+MAX_LOG_CHARS = int(os.getenv("MAX_LOG_CHARS", str(5 * 1024 * 1024)))
+
+
 class AnalyzeRequest(BaseModel):
     """Payload sent by Jenkins (or curl, or the dashboard) to POST /analyze-failure."""
-    job_name: str
-    build_number: int
-    log_url: Optional[str] = None
-    log_content: Optional[str] = None
+    job_name: str = Field(min_length=1, max_length=255)
+    build_number: int = Field(ge=0, le=2_147_483_647)
+    log_url: Optional[str] = Field(None, max_length=2048)
+    log_content: Optional[str] = Field(None, max_length=MAX_LOG_CHARS)
     source: Source = "api"
+
+    @field_validator("job_name")
+    @classmethod
+    def job_name_not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("must not be blank")
+        return value
+
+    @field_validator("log_url")
+    @classmethod
+    def log_url_is_http(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        from urllib.parse import urlsplit
+        parts = urlsplit(value.strip())
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError("must be an http(s) URL")
+        if parts.username or parts.password:
+            raise ValueError("must not contain credentials; configure them on the server")
+        return value.strip()
 
     @model_validator(mode="before")
     @classmethod

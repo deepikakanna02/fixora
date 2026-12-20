@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.llm_routes import percentile
+from app.routes.llm import percentile
 from app.models import FailureRecord, LLMCall
 
 

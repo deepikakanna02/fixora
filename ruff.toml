@@ -1,0 +1,18 @@
+# Lint config (run: ruff check .). CI fails on any finding.
+target-version = "py312"
+line-length = 120
+extend-exclude = ["fixora", "frontend", "chroma_data"]
+
+[lint]
+# pycodestyle, pyflakes, bugbear, async pitfalls, bandit security checks
+select = ["E", "W", "F", "B", "ASYNC", "S"]
+ignore = [
+  "E501",     # long lines: wrapped by judgement, not by a counter
+  "B008",     # Depends()/Query() in defaults is how FastAPI declares parameters
+  "S101",     # assert is fine in tests and for invariants
+  "S311",     # random is used for jitter and demo data, not secrets
+  "ASYNC109", # the per-request timeout is passed to the SDK, not an asyncio timeout
+]
+
+[lint.per-file-ignores]
+"tests/**" = ["S104", "S105", "S106", "S107", "S108"]  # fake tokens, addresses and temp paths in fixtures
