@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, patch
 from httpx import AsyncClient
 
 from app.main import app
-from app.models import FailureRecord, FailureAnalysis, Status
+from app.models import FailureRecord, Status
 
 
 # ---------------------------------------------------------------------------
@@ -45,11 +45,9 @@ async def test_health_returns_200(client: AsyncClient):
 async def test_health_structure(client: AsyncClient):
     response = await client.get("/health")
     data = response.json()
-    assert "status" in data
-    assert data["status"] in ("healthy", "degraded")
-    assert "db" in data
-    assert "anthropic" in data
-    assert "timestamp" in data
+    assert data["status"] in ("ok", "degraded")
+    assert set(data["checks"]) == {"database", "broker", "vector_store", "llm"}
+    assert "version" in data and "timestamp" in data
 
 
 # ---------------------------------------------------------------------------
@@ -232,9 +230,9 @@ async def test_non_object_body_returns_422(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_celery_enqueue_failure_falls_back_to_inline(client: AsyncClient):
     # Used to return 500 and leave the record stuck in "pending".
-    with patch("app.main.CELERY_ENABLED", True), \
-         patch("app.main._CELERY_AVAILABLE", True), \
-         patch("app.main.analyze_failure_task") as task:
+    with patch("app.dispatch.CELERY_ENABLED", True), \
+         patch("app.dispatch._CELERY_AVAILABLE", True), \
+         patch("app.dispatch.analyze_failure_task") as task:
         task.apply_async.side_effect = ConnectionError("redis down")
         response = await client.post("/analyze-failure", json={
             "job_name": "api", "build_number": 3, "log_content": "ERROR: x",
@@ -267,6 +265,6 @@ def test_websocket_is_removed_after_unexpected_error(session_factory):
             try:
                 with tc.websocket_connect("/ws") as ws:
                     ws.receive_text()
-            except Exception:
+            except Exception:  # noqa: S110  (the error is the point of the test)
                 pass
     assert manager.active_connections == []

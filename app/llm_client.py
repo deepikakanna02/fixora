@@ -177,6 +177,20 @@ class _UnusableAnswer(LLMAnalysisError):
     """The model answered, but not with a usable analysis."""
 
 
+_LOGGED_FIELDS = ("model", "tier", "attempt", "status", "input_tokens", "output_tokens",
+                  "cache_read_tokens", "cache_write_tokens", "latency_ms", "cost_usd", "stop_reason")
+
+
+def _log_call(call: "LLMCallRecord") -> None:
+    """One structured log line per API request (the llm_calls table keeps the same)."""
+    fields = {name: getattr(call, name) for name in _LOGGED_FIELDS}
+    fields.update(event="llm_call", api_request_id=call.request_id)
+    if call.error:
+        fields["error"] = call.error[:200]
+    logger.log(logging.INFO if call.status == "ok" else logging.WARNING,
+               "llm call %s %s %.0fms", call.model, call.status, call.latency_ms or 0, extra=fields)
+
+
 class LLMClient:
     def __init__(self):
         # SDK-level retries are off: this class owns retrying, so one failure
@@ -263,6 +277,7 @@ class LLMClient:
                 call.status = _status_of(exc)
                 call.error = f"{type(exc).__name__}: {exc}"[:500]
                 call.request_id = _str(getattr(exc, "request_id", None))
+                _log_call(call)
                 if not is_retryable(exc) or attempt == LLM_MAX_ATTEMPTS:
                     raise
                 wait = max(min(LLM_RETRY_WAIT_MAX, LLM_RETRY_WAIT_MIN * 2 ** (attempt - 1)),
@@ -286,7 +301,10 @@ class LLMClient:
             call.cost_usd = self.calculate_cost(
                 call.model, call.input_tokens, call.output_tokens,
                 call.cache_read_tokens, call.cache_write_tokens)
-            return self._parse(call, response)
+            try:
+                return self._parse(call, response)
+            finally:
+                _log_call(call)
         raise AssertionError("unreachable")  # pragma: no cover
 
     @staticmethod

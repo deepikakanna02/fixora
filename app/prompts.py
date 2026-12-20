@@ -12,6 +12,8 @@ LangChain ChatPromptTemplate, which treats every `{...}` in the few-shot JSON
 as a template variable, so every real analysis crashed with KeyError: '"category"'.
 """
 
+from app.evidence import number_lines
+
 # ---------------------------------------------------------------------------
 # System prompt
 # ---------------------------------------------------------------------------
@@ -43,7 +45,6 @@ Think through the problem step-by-step INTERNALLY, but output ONLY the final JSO
 object – no markdown fences, no prose, no explanation outside the JSON.
 """
 
-from app.evidence import number_lines
 
 # ---------------------------------------------------------------------------
 # Few-shot examples  (human log → assistant JSON)

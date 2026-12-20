@@ -14,6 +14,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install ruff==0.17.8
+      # Pyflakes, pycodestyle, bugbear, async pitfalls and bandit security
+      # rules; config in ruff.toml. Findings show inline on the PR.
+      - run: ruff check --output-format=github .
+
   backend:
     name: Backend tests
     runs-on: ubuntu-latest
@@ -31,8 +44,11 @@ jobs:
           cache-dependency-path: requirements*.txt
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
+      # Unit tests plus the integration tests (tests/test_integration.py: a
+      # request through middleware, pipeline, SDK and database, with only the
+      # Anthropic HTTP endpoint faked). Fails if line coverage drops below the floor.
       - name: Run tests
-        run: pytest -v --cov=app --cov-report=term --cov-report=xml
+        run: pytest -v --cov=app --cov-report=term --cov-report=xml --cov-fail-under=82
       # Offline: the keyword baseline plus the deterministic parts of the
       # pipeline (log cleaning keeps the cause line, evidence picks it).
       # Floors sit just under today's numbers, so a regression fails the PR.
@@ -71,7 +87,7 @@ jobs:
 
   docker:
     name: Build and push image
-    needs: [backend, frontend]
+    needs: [lint, backend, frontend]
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:

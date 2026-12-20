@@ -48,9 +48,15 @@ export const api = {
   delete: (path, opts) => request('DELETE', path, opts),
 };
 
-/** The API's error message for a failed request, or a fallback. */
+/**
+ * The API's error message for a failed request, or a fallback. Errors come as
+ * {detail, code, request_id}; validation errors add `message`, which names the
+ * field ("job_name: String should have at least 1 character").
+ */
 export function errorMessage(err, fallback = 'Something went wrong.') {
-  const detail = err?.response?.data?.detail;
+  const data = err?.response?.data;
+  if (typeof data?.message === 'string') return data.message;
+  const detail = data?.detail;
   if (typeof detail === 'string') return detail;
   if (Array.isArray(detail) && detail[0]?.msg) return detail[0].msg;
   return err?.message || fallback;

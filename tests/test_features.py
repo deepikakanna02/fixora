@@ -13,7 +13,7 @@ import pytest
 from httpx import AsyncClient
 
 from app.github_client import GitHubClient
-from app.github_routes import get_github_client
+from app.routes.github import get_github_client
 from app.main import app
 from app.models import ConnectedRepo, FailureRecord, Status
 
@@ -52,7 +52,7 @@ async def test_upload_rejects_empty_and_binary(client: AsyncClient):
 
 
 async def test_upload_rejects_oversized(client: AsyncClient, monkeypatch):
-    monkeypatch.setattr("app.main.MAX_UPLOAD_BYTES", 10)
+    monkeypatch.setattr("app.routes.analysis.MAX_UPLOAD_BYTES", 10)
     resp = await client.post("/analyze-failure/upload", files={"file": ("a.log", b"x" * 11, "text/plain")},
                              data={"job_name": "web"})
     assert resp.status_code == 413

@@ -109,7 +109,7 @@ def keyword_evidence(text: str, limit: int = 6) -> list[dict]:
 
 def primary_error_line(text: str) -> str | None:
     """The first specific error line; falls back to the first error-ish line."""
-    lines = [l.strip() for l in text.split("\n") if l.strip()]
+    lines = [ln.strip() for ln in text.split("\n") if ln.strip()]
     for pattern in (_STRONG, _ERROR_MARKERS):
         for line in lines:
             if pattern.search(line) and not _GENERIC.search(line):

@@ -21,13 +21,13 @@ class JenkinsAutoRetry:
     """
     Automatically triggers a Jenkins rebuild for safe-to-retry failure categories
     (e.g., NETWORK_TIMEOUT, CONFIG_ERROR) when confidence is high.
-    
+
     Controlled by env vars:
     - AUTO_RETRY_ENABLED: true/false (default: false for safety)
     - AUTO_RETRY_CATEGORIES: comma-separated list (default: NETWORK_TIMEOUT)
     - AUTO_RETRY_MIN_CONFIDENCE: minimum confidence to trigger (default: 0.85)
     """
-    
+
     def __init__(self):
         self.enabled = os.getenv("AUTO_RETRY_ENABLED", "false").lower() == "true"
         self.jenkins_url = os.getenv("JENKINS_URL", "")
@@ -37,12 +37,12 @@ class JenkinsAutoRetry:
             os.getenv("AUTO_RETRY_CATEGORIES", "NETWORK_TIMEOUT").upper().split(",")
         )
         self.min_confidence = float(os.getenv("AUTO_RETRY_MIN_CONFIDENCE", "0.85"))
-    
+
     async def maybe_retry(
-        self, 
-        job_name: str, 
-        build_number: int, 
-        category: str, 
+        self,
+        job_name: str,
+        build_number: int,
+        category: str,
         confidence: float
     ) -> dict:
         """
@@ -50,20 +50,20 @@ class JenkinsAutoRetry:
         """
         if not self.enabled:
             return {"retried": False, "reason": "auto-retry disabled"}
-        
+
         if not self.jenkins_url:
             return {"retried": False, "reason": "Jenkins not configured"}
-        
+
         if category.upper() not in self.retry_categories:
             return {"retried": False, "reason": f"{category} not in retry categories"}
-        
+
         if confidence < self.min_confidence:
             return {"retried": False, "reason": f"confidence {confidence:.2f} below threshold {self.min_confidence}"}
-        
+
         # Trigger rebuild: POST to Jenkins build endpoint
         # URL format: /job/{job_name}/build  (handles / in job names as /job/ separators)
         url = f"{self.jenkins_url}/job/{jenkins_job_path(job_name)}/build"
-        
+
         try:
             async with httpx.AsyncClient(timeout=15) as client:
                 resp = await client.post(
@@ -89,11 +89,11 @@ class SlackNotifier:
         self.client = AsyncWebClient(token=token) if token else None
         self.channel = os.getenv("SLACK_CHANNEL", "#ci-alerts")
         self.enabled = bool(token)
-    
+
     async def post_failure_analysis(self, record: FailureRecord) -> bool:
         if not self.enabled or not self.client:
             return False
-            
+
         blocks = [
             {
                 "type": "header",
@@ -132,7 +132,7 @@ class SlackNotifier:
                 }
             }
         ]
-        
+
         try:
             await self.client.chat_postMessage(
                 channel=self.channel,
@@ -150,17 +150,17 @@ class JenkinsNotifier:
         self.user = os.getenv("JENKINS_USER", "")
         self.token = os.getenv("JENKINS_API_TOKEN", "")
         self.enabled = bool(self.base_url and self.user and self.token)
-    
-    async def post_build_comment(self, job_name: str, build_number: int, 
+
+    async def post_build_comment(self, job_name: str, build_number: int,
                                   analysis: FailureAnalysis) -> bool:
         if not self.enabled:
             return False
-            
+
         url = f"{self.base_url}/job/{jenkins_job_path(job_name)}/{build_number}/submitDescription"
         description = (f"Category: {_category_text(analysis.category)}\n"
                        f"Root Cause: {analysis.root_cause}\n"
                        f"Suggested Fix: {analysis.suggested_fix}")
-        
+
         try:
             async with httpx.AsyncClient() as client:
                 response = await client.post(
@@ -179,7 +179,7 @@ class Notifier:
         self.slack = SlackNotifier()
         self.jenkins = JenkinsNotifier()
         self.auto_retry = JenkinsAutoRetry()
-    
+
     async def notify(self, record: FailureRecord, analysis: FailureAnalysis) -> dict:
         results = {}
         if self.slack.enabled:
@@ -188,7 +188,7 @@ class Notifier:
             results['jenkins'] = await self.jenkins.post_build_comment(
                 record.job_name, record.build_number, analysis
             )
-        
+
         results['auto_retry'] = await self.auto_retry.maybe_retry(
             record.job_name, record.build_number, record.category or "UNKNOWN", analysis.confidence
         )
