@@ -27,7 +27,7 @@ Bullets for fixora, grouped by the role you are applying for. Every number is me
 
 - Containerised the API (multi-stage, non-root) and the dashboard (nginx, 75 MB), with a Docker Compose stack of Postgres, Redis, a Celery worker and both apps.
 - Built a six-job GitHub Actions pipeline: lint, backend tests with coverage and eval gates, frontend tests and build, Docker build and smoke test, Terraform validation, and image publishing to GHCR on merge.
-- Deployed at no cost on Render (API) and Vercel (dashboard) with health checks and locked-down CORS. Wrote Terraform for AWS EC2 with IMDSv2, secrets in SSM Parameter Store, no SSH and an encrypted volume; validated in CI.
+- Deployed at no cost on Render (API) and Vercel (dashboard) with health checks and locked-down CORS. Wrote Terraform for AWS EC2 with IMDSv2, secrets in SSM Parameter Store, no SSH and an encrypted volume, and for Azure Container Apps with scale-to-zero and the API key read from Key Vault through a managed identity; both checked in CI.
 - Integrated with Jenkins (pipeline step, build notes, optional auto-retry of transient failures) and GitHub Actions (signed webhook, on-demand and scheduled sync).
 
 ## Full-stack / Frontend (optional)
@@ -52,4 +52,4 @@ Bullets for fixora, grouped by the role you are applying for. Every number is me
 | Images: API 954 MB, dashboard 75 MB | CI Docker smoke test, PR #6 |
 | ~35 s cold start on the hosted API | Render free plan, measured after idle |
 
-**Say this honestly if asked:** the eval figures are for the keyword baseline. The live Claude eval costs about $0.05 and has not been run yet. Of the 40 eval logs, 33 were reconstructed in each tool's real format rather than taken from real projects.
+**Say this honestly if asked:** the AWS and Azure setups are checked in CI but have not been deployed; the live API runs on Render. the eval figures are for the keyword baseline. The live Claude eval costs about $0.05 and has not been run yet. Of the 40 eval logs, 33 were reconstructed in each tool's real format rather than taken from real projects.
