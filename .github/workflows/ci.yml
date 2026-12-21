@@ -128,18 +128,24 @@ jobs:
         run: docker logs api; docker logs web
 
   terraform:
-    name: Terraform validate
+    name: Terraform (${{ matrix.dir }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: [aws-ec2, azure-container-apps]
     defaults:
       run:
-        working-directory: infra/terraform/aws-ec2
+        working-directory: infra/terraform/${{ matrix.dir }}
     steps:
       - uses: actions/checkout@v5
       - uses: hashicorp/setup-terraform@v3
-      # No AWS credentials: format, provider schema and references only.
-      - run: terraform fmt -check -recursive
+      # No cloud credentials: format, provider schema and references, then any
+      # tests, which plan against a mocked provider.
+      - run: terraform fmt -check -diff -recursive
       - run: terraform init -backend=false
       - run: terraform validate
+      - run: terraform test
 
   publish:
     name: Push API image
