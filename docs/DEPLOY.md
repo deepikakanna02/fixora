@@ -5,6 +5,7 @@
 | Docker Compose | API, Celery worker, Postgres, Redis, dashboard on one machine | free | `docker compose up --build` |
 | Render + Vercel | API on Render's free plan, dashboard on Vercel's Hobby plan | free | `render.yaml`, `frontend/vercel.json` |
 | AWS EC2 (Terraform) | API container on one t3.micro | Free Tier on eligible accounts, otherwise ~$13/month | [`infra/terraform/aws-ec2`](../infra/terraform/aws-ec2/README.md), validated in CI, not applied |
+| Azure Container Apps (Terraform) | API container that sleeps when idle | ~$0 for a demo (100 free hours awake a month), at most ~$34/month | [`infra/terraform/azure-container-apps`](../infra/terraform/azure-container-apps/README.md), tested in CI, not applied |
 
 ## Images
 
