@@ -104,8 +104,8 @@ The live eval against Claude (`python -m evals.run --mode live`) costs about $0.
 | Storage | **PostgreSQL** (asyncpg) in production, **SQLite** for one-container deploys and tests; **ChromaDB** for optional similar-failure retrieval |
 | Dashboard | **React 18 + Vite**, hand-written canvas 3D charts and map, **GSAP** and **Lenis** for motion; no UI kit |
 | Integrations | Jenkins (sample `Jenkinsfile`, build notes, auto-retry), GitHub Actions (webhook, on-demand sync, poller), Slack |
-| Delivery | Docker (multi-stage, non-root), Docker Compose, **GitHub Actions** CI, Render (API) and Vercel (dashboard), **Terraform** for AWS EC2 |
-| Quality | pytest + coverage, Vitest, ruff, a 40-case eval that gates CI, Docker smoke test, `terraform validate` |
+| Delivery | Docker (multi-stage, non-root), Docker Compose, **GitHub Actions** CI, Render (API) and Vercel (dashboard), **Terraform** for AWS EC2 and Azure Container Apps |
+| Quality | pytest + coverage, Vitest, ruff, a 40-case eval that gates CI, Docker smoke test, `terraform validate` and `terraform test` |
 
 ---
 
@@ -146,7 +146,7 @@ cp .env.example .env              # set ANTHROPIC_API_KEY (and POSTGRES_PASSWORD
 docker compose up --build         # API :8000, dashboard :8080, worker, Postgres, Redis
 ```
 
-Deploying to Render and Vercel (free) or AWS EC2 with Terraform: see [`docs/DEPLOY.md`](docs/DEPLOY.md).
+Deploying to Render and Vercel (free), or to AWS EC2 or Azure Container Apps with Terraform: see [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 ---
 
@@ -196,7 +196,7 @@ python -m evals.run --mode heuristic      # free keyword baseline, runs in CI
 python -m evals.run --mode live --yes     # real Claude calls, about $0.05
 ```
 
-CI runs on every pull request. It lints, runs the backend tests with the coverage floor, runs the eval with minimum scores, builds and tests the dashboard, builds both Docker images and smoke-tests them, and validates the Terraform. Merges to `main` publish the API image to GHCR.
+CI runs on every pull request. It lints, runs the backend tests with the coverage floor, runs the eval with minimum scores, builds and tests the dashboard, builds both Docker images and smoke-tests them, and checks both Terraform setups. Merges to `main` publish the API image to GHCR.
 
 ---
 
@@ -212,7 +212,7 @@ app/              FastAPI service
   middleware.py, ratelimit.py, errors.py, health.py, logging_setup.py
 evals/            40-case eval set, runner and results
 frontend/         React dashboard (Vite)
-infra/terraform/  AWS EC2 deployment
+infra/terraform/  AWS EC2 and Azure Container Apps deployments
 jenkins/          sample Jenkinsfile
 tests/            pytest suite and sample logs
 docs/             deployment guide, screenshots, project notes
